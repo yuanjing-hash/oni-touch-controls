@@ -1,0 +1,166 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using OniTouchControls;
+
+internal static class TouchGestureTests
+{
+    private sealed class Recorder : ITouchActions
+    {
+        internal readonly List<string> Calls = new List<string>();
+        internal TouchRoute WorldRoute = TouchRoute.Browse;
+        internal float Scale;
+        internal TouchPoint Center;
+        internal TouchPoint PreviousCenter;
+        internal TouchRoute LastHit;
+
+        public TouchRoute HitTest(TouchPoint point)
+        {
+            LastHit = point.X < 0f ? TouchRoute.Ui : WorldRoute;
+            return LastHit;
+        }
+        public void Tap(TouchRoute route, TouchPoint point) { Record("Tap", route); }
+        public void LongPress(TouchRoute route, TouchPoint point) { Record("Long", route); }
+        public void AlternateTap(TouchRoute route, TouchPoint point) { Record("Alt", route); }
+        public void DragStart(TouchRoute route, TouchPoint point) { Record("Start", route); }
+        public void DragMove(TouchRoute route, TouchPoint previous, TouchPoint point) { Record("Move", route); }
+        public void DragEnd(TouchRoute route, TouchPoint point) { Record("End", route); }
+        public void Cancel(TouchRoute route) { Record("Cancel", route); }
+        public void Transform(TouchRoute route, TouchPoint previousCenter, TouchPoint center, float scale)
+        {
+            Scale = scale;
+            Center = center;
+            PreviousCenter = previousCenter;
+            Record("Transform", route);
+        }
+        public void EndTransform(TouchRoute route) { Record("TransformEnd", route); }
+
+        private void Record(string action, TouchRoute route) { Calls.Add(action + ":" + route); }
+
+        internal void Expect(params string[] expected)
+        {
+            if (!Calls.SequenceEqual(expected))
+                throw new Exception("Expected " + String.Join(", ", expected) + "; got " + String.Join(", ", Calls));
+            Calls.Clear();
+        }
+    }
+
+    public static void Main()
+    {
+        var actions = new Recorder();
+        var settings = new TouchSettings();
+        var gestures = new TouchGestureRecognizer(settings, actions);
+
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 0);
+        actions.Expect();
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, .06);
+        actions.Expect("Tap:Browse");
+
+        Feed(gestures, 1, ContactPhase.Down, -20, 20, 1);
+        Feed(gestures, 1, ContactPhase.Up, -18, 19, 1.1);
+        actions.Expect("Tap:Ui");
+        Feed(gestures, 1, ContactPhase.Down, -20, 20, 2);
+        Feed(gestures, 1, ContactPhase.Move, 40, 20, 2.1);
+        Feed(gestures, 1, ContactPhase.Up, 40, 20, 2.2);
+        actions.Expect("Start:Ui", "Move:Ui", "End:Ui");
+        Feed(gestures, 1, ContactPhase.Down, -20, 20, 2.3);
+        Feed(gestures, 2, ContactPhase.Down, 20, 20, 2.4);
+        Feed(gestures, 1, ContactPhase.Up, -20, 20, 2.5);
+        Feed(gestures, 2, ContactPhase.Up, 20, 20, 2.6);
+        actions.Expect();
+
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 3);
+        gestures.Tick(3.6);
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, 3.8);
+        actions.Expect("Long:Browse");
+
+        actions.WorldRoute = TouchRoute.Tool;
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 4);
+        actions.Expect("Start:Tool");
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, 4.1);
+        actions.Expect("End:Tool");
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 5);
+        Feed(gestures, 1, ContactPhase.Move, 32, 20, 5.1);
+        Feed(gestures, 2, ContactPhase.Down, 60, 20, 5.2);
+        Feed(gestures, 1, ContactPhase.Move, 36, 36, 5.3);
+        Feed(gestures, 2, ContactPhase.Move, 92, 36, 5.3);
+        gestures.Tick(5.3);
+        if (Math.Abs(actions.Scale - 2f) > .001f || actions.Center.X != 64f || actions.PreviousCenter.X != 46f)
+            throw new Exception("Pan and pinch must share the same two-finger update.");
+        Feed(gestures, 2, ContactPhase.Up, 92, 36, 5.4);
+        Feed(gestures, 1, ContactPhase.Move, 75, 40, 5.5);
+        Feed(gestures, 1, ContactPhase.Up, 75, 40, 5.6);
+        actions.Expect("Start:Tool", "Move:Tool", "Cancel:Tool", "Transform:Tool", "TransformEnd:Tool");
+
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 6);
+        Feed(gestures, 1, ContactPhase.Move, 45, 50, 6.1);
+        Feed(gestures, 0, ContactPhase.CancelAll, 0, 0, 6.2);
+        Feed(gestures, 1, ContactPhase.Up, 45, 50, 6.3);
+        actions.Expect("Start:Tool", "Move:Tool", "Cancel:Tool");
+
+        actions.WorldRoute = TouchRoute.StarMap;
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 7);
+        Feed(gestures, 2, ContactPhase.Down, 55, 20, 7.01);
+        Feed(gestures, 1, ContactPhase.Move, 40, 40, 7.1);
+        Feed(gestures, 2, ContactPhase.Move, 75, 40, 7.1);
+        gestures.Tick(7.1);
+        Feed(gestures, 3, ContactPhase.Down, 75, 65, 7.2);
+        Feed(gestures, 1, ContactPhase.Up, 40, 40, 7.21);
+        Feed(gestures, 2, ContactPhase.Up, 75, 40, 7.22);
+        Feed(gestures, 3, ContactPhase.Up, 75, 65, 7.23);
+        actions.Expect("Transform:StarMap", "TransformEnd:StarMap", "Cancel:StarMap");
+
+        actions.WorldRoute = TouchRoute.Browse;
+        settings.TwoFingerTapCancel = true;
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 8);
+        Feed(gestures, 2, ContactPhase.Down, 21, 20, 8.035);
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, 8.11);
+        Feed(gestures, 2, ContactPhase.Up, 21, 20, 8.14);
+        actions.Expect("Alt:Browse");
+
+        settings.DoubleTapAlternate = true;
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 9);
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, 9.10);
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 9.18);
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, 9.28);
+        gestures.Tick(10.0);
+        actions.Expect("Alt:Browse");
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 10.1);
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, 10.2);
+        gestures.Tick(10.5);
+        actions.Expect("Tap:Browse");
+
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 11);
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, 11.05);
+        Feed(gestures, 2, ContactPhase.Down, -35, 20, 11.10);
+        if (actions.LastHit != TouchRoute.Ui)
+            throw new Exception("A delayed world tap must preserve the next UI press snapshot.");
+        Feed(gestures, 2, ContactPhase.Up, -35, 20, 11.15);
+        actions.Expect("Tap:Browse", "Tap:Ui");
+
+        VerifyNativeBoundary();
+        Console.WriteLine("PASS touch gestures, cancellation, UI ownership, mouse filtering and Win64 contact ABI.");
+    }
+
+    private static void Feed(TouchGestureRecognizer gestures, int id, ContactPhase phase, float x, float y, double time)
+    {
+        gestures.Feed(new TouchContact(id, new TouchPoint(x, y), phase, time));
+    }
+
+    private static void VerifyNativeBoundary()
+    {
+        if (!WindowsTouchSource.IsTouchPromotedMouse(0xff515781u) ||
+            WindowsTouchSource.IsTouchPromotedMouse(0xff515701u) ||
+            WindowsTouchSource.IsTouchPromotedMouse(0u))
+            throw new Exception("Only identified touch-promoted mouse events should be filtered.");
+        var host = typeof(WindowsTouchSource);
+        if (IntPtr.Size != 8 || Marshal.SizeOf(host.GetNestedType("PointerInfo", BindingFlags.NonPublic)) != 96 ||
+            Marshal.SizeOf(host.GetNestedType("TouchInput", BindingFlags.NonPublic)) != 48)
+            throw new Exception("Windows touch structures do not match the Win64 layout.");
+        var order = (ContactPhase[])host.GetField("LegacyDispatchOrder", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        if (!order.SequenceEqual(new[] { ContactPhase.Cancel, ContactPhase.Down, ContactPhase.Move, ContactPhase.Up }))
+            throw new Exception("A legacy contact frame must dispatch cancel and new contact before release.");
+    }
+}
