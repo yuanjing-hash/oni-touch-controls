@@ -14,6 +14,7 @@ namespace OniTouchControls
         private static readonly FieldInfo SelectedCell = typeof(SelectTool).GetField("selectedCell", PrivateInstance);
         private static readonly Query PickAtCursor = BindQuery();
         private static readonly Func<KSelectable, bool> IsSelectable = item => item.IsSelectable;
+        private static bool fallbackReported;
 
         internal static void Tap(SelectTool tool, TouchPoint point, Vector3 position, int cell)
         {
@@ -21,6 +22,11 @@ namespace OniTouchControls
             {
                 if (PickAtCursor == null || SelectedCell == null)
                 {
+                    if (!fallbackReported)
+                    {
+                        fallbackReported = true;
+                        UnityEngine.Debug.LogWarning("[ONI Touch Controls] Spatial touch selection binding unavailable; using the native click handler.");
+                    }
                     using (new SpatialHoverScope(tool))
                         tool.OnLeftClickDown(position);
                     return;
@@ -92,24 +98,39 @@ namespace OniTouchControls
     {
         private readonly bool originalLock;
         private readonly Vector3 originalPosition;
+        private readonly bool mirrorMoono;
+        private readonly Vector2 originalMoonoPosition;
 
         internal CursorScope(TouchPoint point)
         {
             originalLock = KInputManager.isMousePosLocked;
             originalPosition = KInputManager.lockedMousePos;
+            mirrorMoono = MoonoPointerPosition.TryRead(out originalMoonoPosition);
             KInputManager.isMousePosLocked = true;
-            Set(point);
+            try
+            {
+                Set(point);
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
         internal void Set(TouchPoint point)
         {
             KInputManager.lockedMousePos = new Vector3(point.X, point.Y, 0);
+            if (mirrorMoono)
+                MoonoPointerPosition.Set(new Vector2(point.X, point.Y));
         }
 
         public void Dispose()
         {
             KInputManager.lockedMousePos = originalPosition;
             KInputManager.isMousePosLocked = originalLock;
+            if (mirrorMoono)
+                MoonoPointerPosition.Set(originalMoonoPosition);
         }
     }
 }

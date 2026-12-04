@@ -141,7 +141,7 @@ internal static class TouchGestureTests
         actions.Expect("Tap:Browse", "Tap:Ui");
 
         VerifyNativeBoundary();
-        Console.WriteLine("PASS touch gestures, cancellation, UI ownership, mouse filtering and Win64 contact ABI.");
+        Console.WriteLine("PASS touch gestures, cancellation, UI ownership, mouse source and button coordinates, and Win64 contact ABI.");
     }
 
     private static void Feed(TouchGestureRecognizer gestures, int id, ContactPhase phase, float x, float y, double time)
@@ -153,14 +153,45 @@ internal static class TouchGestureTests
     {
         if (!WindowsTouchSource.IsTouchPromotedMouse(0xff515781u) ||
             WindowsTouchSource.IsTouchPromotedMouse(0xff515701u) ||
-            WindowsTouchSource.IsTouchPromotedMouse(0u))
+            !WindowsTouchSource.IsTouchPromotedMouse(0u, 4u) ||
+            WindowsTouchSource.IsTouchPromotedMouse(0u) ||
+            WindowsTouchSource.IsTouchPromotedMouse(0u, 2u) ||
+            WindowsTouchSource.IsTouchPromotedMouse(0u, 8u))
             throw new Exception("Only identified touch-promoted mouse events should be filtered.");
+        if (!WindowsTouchSource.IsMouseButtonMessage(0x0201) ||
+            !WindowsTouchSource.IsMouseButtonMessage(0x0208) ||
+            !WindowsTouchSource.IsMouseButtonMessage(0x020D) ||
+            WindowsTouchSource.IsMouseButtonMessage(0x0200) ||
+            WindowsTouchSource.IsMouseButtonMessage(0x020A) ||
+            WindowsTouchSource.IsMouseButtonMessage(0x020E))
+            throw new Exception("Only mouse button messages should re-anchor the cached cursor.");
+        VerifyMouseProjection();
         var host = typeof(WindowsTouchSource);
         if (IntPtr.Size != 8 || Marshal.SizeOf(host.GetNestedType("PointerInfo", BindingFlags.NonPublic)) != 96 ||
-            Marshal.SizeOf(host.GetNestedType("TouchInput", BindingFlags.NonPublic)) != 48)
+            Marshal.SizeOf(host.GetNestedType("TouchInput", BindingFlags.NonPublic)) != 48 ||
+            Marshal.SizeOf(host.GetNestedType("InputMessageSource", BindingFlags.NonPublic)) != 8)
             throw new Exception("Windows touch structures do not match the Win64 layout.");
         var order = (ContactPhase[])host.GetField("LegacyDispatchOrder", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
         if (!order.SequenceEqual(new[] { ContactPhase.Cancel, ContactPhase.Down, ContactPhase.Move, ContactPhase.Up }))
             throw new Exception("A legacy contact frame must dispatch cancel and new contact before release.");
+    }
+
+    private static void VerifyMouseProjection()
+    {
+        UnityEngine.Vector2 point;
+        if (!WindowsTouchSource.TryProjectClientMouse(PackPosition(50, 40), 200, 100, 800, 300, out point) ||
+            point.x != 200f || point.y != 179f)
+            throw new Exception("Mouse buttons should use their client location with each viewport axis scaled independently.");
+        if (!WindowsTouchSource.TryProjectClientMouse(PackPosition(-20, -10), 200, 100, 800, 300, out point) ||
+            point.x != -80f || point.y != 329f)
+            throw new Exception("The coordinates of a captured mouse button outside the client area must stay signed.");
+        if (WindowsTouchSource.TryProjectClientMouse(PackPosition(0, 0), 0, 100, 800, 300, out point) ||
+            WindowsTouchSource.TryProjectClientMouse(PackPosition(0, 0), 200, 100, 800, 0, out point))
+            throw new Exception("A zero-size client or viewport must not move the cached cursor.");
+    }
+
+    private static IntPtr PackPosition(short x, short y)
+    {
+        return new IntPtr(unchecked((long)(ushort)x | (long)(ushort)y << 16));
     }
 }

@@ -19,6 +19,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $selection = Join-Path $root 'TouchWorldSelectionTests.exe'
 & $compiler /nologo /target:exe /platform:x64 /checked- /warnaserror+ "/out:$selection" `
     (Join-Path $repo 'src/TouchContracts.cs') (Join-Path $repo 'src/TouchWorldSelection.cs') `
+    (Join-Path $repo 'src/MoonoPointerPosition.cs') `
     (Join-Path $PSScriptRoot 'TouchWorldSelectionTests.cs')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $selection

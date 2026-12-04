@@ -18,6 +18,7 @@ namespace OniTouchControls
         private static readonly Color AimColor = new Color32(255, 215, 121, 255);
         private static readonly Vector2 Center = new Vector2(0.5f, 0.5f);
         private static readonly Vector2 TopLeft = new Vector2(0f, 1f);
+        private static readonly Vector2 DiagnosticsSize = new Vector2(450f, 57f);
         private const float RowHeight = 42f;
         private const float DockWidth = 88f;
         private const float LauncherHeight = 36f;
@@ -112,7 +113,7 @@ namespace OniTouchControls
             aim.gameObject.SetActive(false);
 
             diagnosticsPanel = CreatePanel(root, "Touch diagnostics", Panel, false);
-            Place(diagnosticsPanel, new Vector2(0, 0), new Vector2(0, 0), new Vector2(14, 74), new Vector2(360, 48));
+            Place(diagnosticsPanel, Vector2.zero, Vector2.zero, new Vector2(14, 74), DiagnosticsSize);
             diagnostics = CreateLabel(diagnosticsPanel, string.Empty, 14, TextAlignmentOptions.MidlineLeft);
             Stretch(diagnostics.rectTransform, 10, 4, 10, 4);
             diagnostics.textWrappingMode = TextWrappingModes.Normal;
@@ -229,12 +230,35 @@ namespace OniTouchControls
                 settingsChanged?.Invoke();
         }
 
-        public void SetStatus(string status)
+        internal void SetInputDiagnostics(string sourceStatus, int count, TouchContact? contact, Vector3 mousePosition)
         {
+            string source = sourceStatus ?? L("接收已暂停", "Reception paused");
+            string status = source + " | " + L("当前触点 ", "Active contacts ") + count.ToString(CultureInfo.InvariantCulture);
+            string detail = L("等待触点", "Waiting for a contact");
+            if (contact.HasValue)
+            {
+                TouchContact latest = contact.Value;
+                detail = string.Format(CultureInfo.InvariantCulture,
+                    L("触点 {0} ({1:0}, {2:0}) · 分发前引擎鼠标 ({3:0}, {4:0})",
+                        "Touch {0} ({1:0}, {2:0}) · Engine mouse before ({3:0}, {4:0})"),
+                    PhaseText(latest.Phase), latest.Point.X, latest.Point.Y, mousePosition.x, mousePosition.y);
+            }
+            status += "\n" + detail;
             if (string.Equals(currentStatus, status, StringComparison.Ordinal))
                 return;
             currentStatus = status;
-            diagnostics.text = status ?? string.Empty;
+            diagnostics.text = status;
+        }
+
+        private string PhaseText(ContactPhase phase)
+        {
+            switch (phase)
+            {
+                case ContactPhase.Down: return L("按下", "Down");
+                case ContactPhase.Move: return L("移动", "Move");
+                case ContactPhase.Up: return L("抬起", "Up");
+                default: return L("取消", "Cancel");
+            }
         }
 
         public void ShowTargets(IList<TouchTarget> targets, TouchPoint near)
@@ -603,8 +627,13 @@ namespace OniTouchControls
             UpdateToolbar();
 
             diagnosticsPanel.gameObject.SetActive(settings.Diagnostics);
+            if (!settings.Diagnostics && currentStatus != null)
+            {
+                currentStatus = null;
+                diagnostics.text = string.Empty;
+            }
             Vector2 diagnosticAnchor = new Vector2(1f - edge, 0);
-            Place(diagnosticsPanel, diagnosticAnchor, diagnosticAnchor, new Vector2(-offset, 74), new Vector2(360, 48));
+            Place(diagnosticsPanel, diagnosticAnchor, diagnosticAnchor, new Vector2(-offset, 74), DiagnosticsSize);
             if (settingsDialog != null && modal == settingsDialog)
                 RefreshSettingsFields();
         }

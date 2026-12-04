@@ -53,6 +53,9 @@ namespace OniTouchControls
         private bool focused = true;
         private bool attachedLogged;
         private bool shownInGame;
+        private bool diagnosticsFeed;
+        private TouchContact? diagnosticContact;
+        private Vector3 diagnosticMousePosition;
 
         internal void Initialize()
         {
@@ -62,6 +65,7 @@ namespace OniTouchControls
             game = new GameTouchActions(settings, hud);
             recognizer = new TouchGestureRecognizer(settings, game);
             feed = recognizer.Feed;
+            ConfigureDiagnosticFeed();
             shownInGame = false;
             hud.SetInGame(false);
         }
@@ -96,7 +100,10 @@ namespace OniTouchControls
             {
                 nextStatus = now + .25d;
                 if (settings.Diagnostics)
-                    hud.SetStatus(source == null ? "接收已暂停 / inactive" : source.Status + " | " + source.ActiveCount);
+                {
+                    string status = source != null && focused ? source.Status : null;
+                    hud.SetInputDiagnostics(status, source?.ActiveCount ?? 0, diagnosticContact, diagnosticMousePosition);
+                }
             }
 
             if (saveAt >= 0d && now >= saveAt)
@@ -108,11 +115,13 @@ namespace OniTouchControls
             try
             {
                 if (source == null)
-                    source = new WindowsTouchSource();
+                    source = new WindowsTouchSource(MoonoPointerPosition.IsAvailable
+                        ? (System.Action<Vector2>)MoonoPointerPosition.Set : null);
 
                 if (!source.IsAttached && attachedLogged)
                 {
                     recognizer.Reset();
+                    ClearDiagnosticContact();
                     attachedLogged = false;
                 }
 
@@ -146,8 +155,44 @@ namespace OniTouchControls
             game.RunCommand(command);
         }
 
+        private void ConfigureDiagnosticFeed()
+        {
+            if (diagnosticsFeed == settings.Diagnostics)
+                return;
+            diagnosticsFeed = settings.Diagnostics;
+            if (diagnosticsFeed)
+                feed = CaptureAndFeed;
+            else
+                feed = recognizer.Feed;
+            ClearDiagnosticContact();
+        }
+
+        private void CaptureAndFeed(TouchContact contact)
+        {
+            // A settings tap can change the feed while the current queue is still draining.
+            if (diagnosticsFeed)
+            {
+                if (contact.Phase == ContactPhase.CancelAll)
+                    ClearDiagnosticContact();
+                else
+                {
+                    diagnosticMousePosition = Input.mousePosition;
+                    diagnosticContact = contact;
+                }
+            }
+            recognizer.Feed(contact);
+        }
+
+        private void ClearDiagnosticContact()
+        {
+            diagnosticContact = null;
+            diagnosticMousePosition = default(Vector3);
+            nextStatus = 0d;
+        }
+
         private void SettingsChanged()
         {
+            ConfigureDiagnosticFeed();
             saveAt = WindowsTouchSource.Now + .4d;
         }
 
@@ -174,6 +219,7 @@ namespace OniTouchControls
 
         private void ResetGesture()
         {
+            ClearDiagnosticContact();
             if (source != null)
                 source.Reset();
             if (recognizer != null)

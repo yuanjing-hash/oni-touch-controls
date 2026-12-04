@@ -19,6 +19,8 @@ For the floating controls, open and close the toolbar and verify the launcher st
 
 For mouse and touch handoff, leave the mouse on object A and tap a distinct object B with touch. Check that the first tap selects B. Click A with the mouse again, then touch B while its cell differs from the mouse cursor cell. Repeat with an active construction tool and verify the submitted location matches its preview. Check that the precision-aim indicator stays in sync between the toolbar and settings and reflects the saved value after reopening the game.
 
+If the handoff still fails, turn on input diagnostics before repeating the A/B sequence. Record whether the latest contact changes, its position, the displayed mouse position sampled before touch dispatch, and which object is selected. Then try a UI button in a different position. The result distinguishes contact receipt from an incorrect hit or a later mouse event.
+
 The recorded offline build and fixture results do not establish hardware or remote-session acceptance.
 
 ## HUD performance comparison

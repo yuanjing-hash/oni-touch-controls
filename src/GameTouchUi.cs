@@ -99,7 +99,8 @@ namespace OniTouchControls
                 return false;
             var pointer = CreatePointer(system, point, PointerEventData.InputButton.Left);
             uiHits.Clear();
-            system.RaycastAll(pointer, uiHits);
+            using (new CursorScope(point))
+                system.RaycastAll(pointer, uiHits);
             foreach (var candidate in uiHits)
             {
                 if (!(candidate.module is GraphicRaycaster) || candidate.gameObject == null || !candidate.gameObject.activeInHierarchy)

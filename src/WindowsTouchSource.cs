@@ -26,7 +26,14 @@ namespace OniTouchControls
         private const uint WmActivateApp = 0x001C;
         private const uint WmMouseFirst = 0x0200;
         private const uint WmMouseLast = 0x020E;
+        private const uint WmLeftButtonDown = 0x0201;
+        private const uint WmRightButtonDown = 0x0204;
+        private const uint WmMiddleButtonDown = 0x0207;
+        private const uint WmMiddleButtonDoubleClick = 0x0209;
+        private const uint WmExtraButtonDown = 0x020B;
+        private const uint WmExtraButtonDoubleClick = 0x020D;
         private const uint PointerTypeTouch = 2;
+        private const uint InputDeviceTouch = 4;
         private const uint PointerCanceled = 0x00008000;
         private const uint TouchMove = 1;
         private const uint TouchDown = 2;
@@ -43,6 +50,7 @@ namespace OniTouchControls
         private static readonly Dictionary<IntPtr, WindowsTouchSource> Attached = new Dictionary<IntPtr, WindowsTouchSource>();
 
         private readonly SubclassProc callback;
+        private readonly System.Action<Vector2> setMousePosition;
         private readonly Queue<TouchContact> pending = new Queue<TouchContact>();
         private readonly Dictionary<int, TouchPoint> active = new Dictionary<int, TouchPoint>();
         private readonly TouchInput[] legacyBuffer = new TouchInput[64];
@@ -50,13 +58,19 @@ namespace OniTouchControls
         private uint windowThread;
         private bool ownsLegacyRegistration;
         private bool attachFailed;
+        private bool canReadInputMessageSource = true;
         private volatile bool disposed;
         private Transport transport;
         private double lastContact;
         private string status = "Waiting for game window";
 
-        public WindowsTouchSource()
+        public WindowsTouchSource() : this(null)
         {
+        }
+
+        internal WindowsTouchSource(System.Action<Vector2> setMousePosition)
+        {
+            this.setMousePosition = setMousePosition;
             callback = WindowMessage;
         }
 
@@ -164,7 +178,7 @@ namespace OniTouchControls
                 {
                     Reset();
                 }
-                else if (IsPointerMessage(message) && HandlePointer(target, message, UnpackContactId(wParam), lParam))
+                else if (IsPointerMessage(message) && HandlePointer(target, message, wParam, lParam))
                 {
                     return IntPtr.Zero;
                 }
@@ -174,9 +188,12 @@ namespace OniTouchControls
                 }
                 else if (message >= WmMouseFirst && message <= WmMouseLast)
                 {
-                    if (IsTouchPromotedMouse(unchecked((uint)GetMessageExtraInfo().ToInt64()))) return IntPtr.Zero;
+                    if (IsTouchMouseMessage(message)) return IntPtr.Zero;
                     // A real mouse click may take over an active touch edit, with no held synthetic input left behind.
-                    if (active.Count != 0 && (message == 0x0201 || message == 0x0204 || message == 0x0207)) Reset();
+                    if (active.Count != 0 && (message == WmLeftButtonDown || message == WmRightButtonDown ||
+                        message == WmMiddleButtonDown)) Reset();
+                    if (setMousePosition != null && IsMouseButtonMessage(message))
+                        UpdateMousePosition(target, lParam);
                 }
             }
             catch (Exception exception)
@@ -188,10 +205,58 @@ namespace OniTouchControls
             return DefSubclassProc(target, message, wParam, lParam);
         }
 
-        internal static bool IsTouchPromotedMouse(uint extraInfo)
+        private bool IsTouchMouseMessage(uint message)
+        {
+            uint extraInfo = unchecked((uint)GetMessageExtraInfo().ToInt64());
+            if (IsTouchPromotedMouse(extraInfo)) return true;
+            if (!canReadInputMessageSource || !IsMouseButtonMessage(message)) return false;
+
+            try
+            {
+                InputMessageSource source;
+                return GetCurrentInputMessageSource(out source) && IsTouchPromotedMouse(extraInfo, source.DeviceType);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                canReadInputMessageSource = false;
+                return false;
+            }
+        }
+
+        internal static bool IsTouchPromotedMouse(uint extraInfo, uint deviceType = 0)
         {
             // Microsoft tablet packet signature, including the touch-versus-pen bit.
-            return (extraInfo & 0xFFFFFF80u) == 0xFF515780u;
+            return (extraInfo & 0xFFFFFF80u) == 0xFF515780u || deviceType == InputDeviceTouch;
+        }
+
+        internal static bool IsMouseButtonMessage(uint message)
+        {
+            return (message >= WmLeftButtonDown && message <= WmMiddleButtonDoubleClick) ||
+                (message >= WmExtraButtonDown && message <= WmExtraButtonDoubleClick);
+        }
+
+        private void UpdateMousePosition(IntPtr target, IntPtr lParam)
+        {
+            Rect client;
+            if (!GetClientRect(target, out client)) return;
+            Vector2 point;
+            if (TryProjectClientMouse(lParam, client.Right - client.Left, client.Bottom - client.Top,
+                Screen.width, Screen.height, out point))
+            {
+                // GLFW's button callback reads the cached render-space cursor instead of the Win32 button coordinates.
+                setMousePosition(point);
+            }
+        }
+
+        internal static bool TryProjectClientMouse(IntPtr location, int clientWidth, int clientHeight,
+            int viewportWidth, int viewportHeight, out Vector2 position)
+        {
+            position = default(Vector2);
+            if (clientWidth <= 0 || clientHeight <= 0 || viewportWidth <= 0 || viewportHeight <= 0) return false;
+            var clientPoint = UnpackMessagePoint(location);
+            position = new Vector2(clientPoint.X * (viewportWidth / (float)clientWidth),
+                viewportHeight - 1f - clientPoint.Y * (viewportHeight / (float)clientHeight));
+            return true;
         }
 
         private static bool IsPointerMessage(uint message)
@@ -205,29 +270,42 @@ namespace OniTouchControls
             return (int)(parameter.ToInt64() & 0xffffL);
         }
 
-        private bool HandlePointer(IntPtr target, uint message, int id, IntPtr nextCapture)
+        private static Point UnpackMessagePoint(IntPtr location)
         {
+            long packed = location.ToInt64();
+            return new Point(unchecked((short)packed), unchecked((short)(packed >> 16)));
+        }
+
+        private bool HandlePointer(IntPtr target, uint message, IntPtr wParam, IntPtr lParam)
+        {
+            int id = UnpackContactId(wParam);
             uint pointerType;
             bool tracked = transport == Transport.Pointer && active.ContainsKey(id);
-            if ((!GetPointerType((uint)id, out pointerType) || pointerType != PointerTypeTouch) && !tracked) return false;
+            if (GetPointerType((uint)id, out pointerType))
+            {
+                if (pointerType != PointerTypeTouch)
+                {
+                    if (tracked) EndContact(id, ContactPhase.Cancel);
+                    return false;
+                }
+            }
+            else if (!tracked) return false;
 
             if (message == WmPointerCaptureChanged)
             {
-                if (tracked && nextCapture != target) EndContact(id, ContactPhase.Cancel);
+                if (tracked && lParam != target) EndContact(id, ContactPhase.Cancel);
                 return true;
             }
             if (message == WmPointerEnter || message == WmPointerLeave) return true;
 
             PointerInfo info;
-            if (!GetPointerInfo((uint)id, out info))
-            {
-                if (tracked && message == WmPointerUp) EndContact(id, ContactPhase.Cancel);
-                return false;
-            }
-
-            var phase = (info.Flags & PointerCanceled) != 0 ? ContactPhase.Cancel :
+            bool hasInfo = GetPointerInfo((uint)id, out info);
+            uint messageFlags = unchecked((uint)(wParam.ToInt64() >> 16)) & 0xFFFFu;
+            uint flags = messageFlags | (hasInfo ? info.Flags : 0u);
+            var phase = (flags & PointerCanceled) != 0 ? ContactPhase.Cancel :
                 message == WmPointerDown ? ContactPhase.Down : message == WmPointerUp ? ContactPhase.Up : ContactPhase.Move;
-            ApplyContact(target, Transport.Pointer, id, phase, info.PixelLocation);
+            // Verified touch messages also carry signed screen coordinates in lParam.
+            ApplyContact(target, Transport.Pointer, id, phase, hasInfo ? info.PixelLocation : UnpackMessagePoint(lParam));
             return true;
         }
 
@@ -401,6 +479,9 @@ namespace OniTouchControls
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        private struct InputMessageSource { public uint DeviceType, OriginId; }
+
+        [StructLayout(LayoutKind.Sequential)]
         private struct PointerInfo
         {
             public uint Type, Id, Frame, Flags;
@@ -439,6 +520,7 @@ namespace OniTouchControls
         [DllImport("user32.dll")] private static extern bool GetPointerType(uint id, out uint type);
         [DllImport("user32.dll")] private static extern bool GetPointerInfo(uint id, out PointerInfo info);
         [DllImport("user32.dll")] private static extern IntPtr GetMessageExtraInfo();
+        [DllImport("user32.dll")] private static extern bool GetCurrentInputMessageSource(out InputMessageSource source);
         [DllImport("user32.dll")] private static extern IntPtr GetActiveWindow();
         [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
         [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);

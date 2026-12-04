@@ -14,10 +14,22 @@ internal static class TouchWorldSelectionTests
         var touch = new TouchPoint(76, 35);
         var world = new Vector3(9, 3, 0);
         KInputManager.lockedMousePos = mouse;
+        OniMoono.Engine.Platform.InputState.Instance.MouseMoved(new Vector2(mouse.x, mouse.y));
         tool.SetHoverOverride(tool.MouseObject);
 
+        Check(MoonoPointerPosition.IsAvailable, "Moono position state binds to the singleton engine cache");
         using (new CursorScope(touch))
+        {
+            CheckBothCursors(touch, "Touch starts with engine and game cursor at the same touch point");
+            using (var nested = new CursorScope(new TouchPoint(90, 43)))
+            {
+                var moved = new TouchPoint(130, 58);
+                nested.Set(moved);
+                CheckBothCursors(moved, "Cursor changes during touch dispatch update both inputs");
+            }
+            CheckBothCursors(touch, "Returning from nested dispatch restores the outer touch point");
             tool.OnLeftClickDown(world);
+        }
         Check(tool.Selected == tool.MouseObject, "Legacy cycling may pick the cached mouse object even with a scoped cursor");
 
         DevToolSimDebug.Instance = new DevToolSimDebug();
@@ -30,8 +42,9 @@ internal static class TouchWorldSelectionTests
         var candidates = new List<KSelectable>();
         TouchWorldSelection.Collect(tool, touch, candidates);
         Check(candidates.Count == 1 && candidates[0] == tool.TouchObject, "Touch chooser excludes the physical hover override");
-        Check(!KInputManager.isMousePosLocked && KInputManager.lockedMousePos.X == mouse.X && tool.MouseOverride == tool.MouseObject,
-            "Touch queries restore the mouse cursor lock and hover override");
+        Check(!KInputManager.isMousePosLocked && KInputManager.lockedMousePos.x == mouse.x && tool.MouseOverride == tool.MouseObject &&
+            Input.mousePosition.x == mouse.x && Input.mousePosition.y == mouse.y,
+            "Touch queries restore the game and Moono pointer as well as the physical hover override");
 
         tool.OnLeftClickDown(mouse);
         Check(tool.Selected == tool.MouseObject, "Ordinary mouse cycling continues after touch");
@@ -39,6 +52,14 @@ internal static class TouchWorldSelectionTests
         TouchWorldSelection.Tap(tool, touch, world, 47);
         Check(tool.Selected == null, "Touch selection still applies the native selectability filter");
         Console.WriteLine("Touch world selection regression passed.");
+    }
+
+    private static void CheckBothCursors(TouchPoint point, string message)
+    {
+        var gamePosition = KInputManager.lockedMousePos;
+        var enginePosition = Input.mousePosition;
+        Check(KInputManager.isMousePosLocked && gamePosition.x == point.X && gamePosition.y == point.Y &&
+            enginePosition.x == point.X && enginePosition.y == point.Y, message);
     }
 
     private static void Check(bool success, string message)
@@ -51,14 +72,53 @@ namespace UnityEngine
 {
     public class Component { }
 
+    public struct Vector2
+    {
+        public readonly float x;
+        public readonly float y;
+
+        public Vector2(float x, float y)
+        {
+            this.x = x;
+            this.y = y;
+        }
+    }
+
     public struct Vector3
     {
-        public readonly float X;
+        public readonly float x;
+        public readonly float y;
 
         public Vector3(float x, float y, float z)
         {
-            X = x;
+            this.x = x;
+            this.y = y;
         }
+    }
+
+    public static class Input
+    {
+        public static Vector3 mousePosition
+        {
+            get { return OniMoono.Engine.Platform.InputState.Instance.MousePosition; }
+        }
+    }
+
+    public static class Debug
+    {
+        public static void LogWarning(object message) { throw new InvalidOperationException(message.ToString()); }
+    }
+}
+
+namespace OniMoono.Engine.Platform
+{
+    internal sealed class InputState
+    {
+        internal static readonly InputState Instance = new InputState();
+        private Vector2 position;
+
+        public Vector3 MousePosition { get { return new Vector3(position.x, position.y, 0); } }
+        public void MouseMoved(Vector2 point) { position = point; }
     }
 }
 
@@ -83,7 +143,7 @@ public class InterfaceTool
 
     private KSelectable ObjectAtPointer
     {
-        get { return KInputManager.isMousePosLocked && KInputManager.lockedMousePos.X == 76 ? TouchObject : MouseObject; }
+        get { return KInputManager.isMousePosLocked && KInputManager.lockedMousePos.x == 76 ? TouchObject : MouseObject; }
     }
 
     public void SetHoverOverride(KSelectable target)
@@ -114,7 +174,7 @@ public sealed class SelectTool : InterfaceTool
 
     public void OnLeftClickDown(Vector3 world)
     {
-        selectedCell = (int)world.X;
+        selectedCell = (int)world.x;
         Select(GetObjectUnderCursor<KSelectable>(true, item => item.IsSelectable, Selected), false);
     }
 
