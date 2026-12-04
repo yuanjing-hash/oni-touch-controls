@@ -21,3 +21,5 @@ pwsh -File ./build.ps1 -GameManaged '<Steam game>/OxygenNotIncluded_Data/Managed
 输出安装 ZIP 和 SHA-256 文件。解压合并 `mods` 到《缺氧》的文档目录。启用本 Mod 前，在游戏内停用 Touch Optimization。安装方法见 [使用说明](docs/install.txt)。
 
 基线为 Windows 64 位、游戏构建 766087 及 Oni Moono 2026.12.03.02。编译和离线回归与真机原生触控、远程触控验收分别记录。
+
+创意工坊的打包方式、标签和订阅验证步骤见 [发布说明](docs/workshop.md)。
