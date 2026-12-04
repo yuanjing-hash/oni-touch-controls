@@ -64,10 +64,7 @@ namespace OniTouchControls
             Vector3 position;
             int cell;
             if (player != null && select != null && player.ActiveTool == select && TryWorldPoint(point, out position, out cell))
-            {
-                using (new CursorScope(point))
-                    select.OnLeftClickDown(position);
-            }
+                TouchWorldSelection.Tap(select, point, position, cell);
         }
 
         public void LongPress(TouchRoute route, TouchPoint point)
@@ -83,8 +80,7 @@ namespace OniTouchControls
                 return;
 
             selectables.Clear();
-            using (new CursorScope(point))
-                select.GetSelectablesUnderCursor(selectables);
+            TouchWorldSelection.Collect(select, point, selectables);
 
             var targets = new List<TouchTarget>();
             foreach (var candidate in selectables)
@@ -423,31 +419,6 @@ namespace OniTouchControls
                 Screen = screen;
                 World = world;
                 Cell = cell;
-            }
-        }
-
-        private struct CursorScope : IDisposable
-        {
-            private readonly bool originalLock;
-            private readonly Vector3 originalPosition;
-
-            internal CursorScope(TouchPoint point)
-            {
-                originalLock = KInputManager.isMousePosLocked;
-                originalPosition = KInputManager.lockedMousePos;
-                KInputManager.isMousePosLocked = true;
-                Set(point);
-            }
-
-            internal void Set(TouchPoint point)
-            {
-                KInputManager.lockedMousePos = new Vector3(point.X, point.Y, 0);
-            }
-
-            public void Dispose()
-            {
-                KInputManager.lockedMousePos = originalPosition;
-                KInputManager.isMousePosLocked = originalLock;
             }
         }
     }

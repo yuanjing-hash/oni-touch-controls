@@ -119,9 +119,11 @@ namespace OniTouchControls
                 status = "Touch canceled: no contact updates";
             }
 
+            if (pending.Count == 0) return;
+
             int width = Screen.width;
             int height = Screen.height;
-            if ((width <= 0 || height <= 0) && pending.Count != 0) Reset();
+            if (width <= 0 || height <= 0) Reset();
             while (pending.Count != 0)
             {
                 var contact = pending.Dequeue();

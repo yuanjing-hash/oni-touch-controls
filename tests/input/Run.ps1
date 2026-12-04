@@ -14,4 +14,12 @@ Copy-Item -LiteralPath $core,$facade -Destination $root -Force
     (Join-Path $repo 'src/TouchGestureRecognizer.cs') (Join-Path $PSScriptRoot 'TouchGestureTests.cs')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $out
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+$selection = Join-Path $root 'TouchWorldSelectionTests.exe'
+& $compiler /nologo /target:exe /platform:x64 /checked- /warnaserror+ "/out:$selection" `
+    (Join-Path $repo 'src/TouchContracts.cs') (Join-Path $repo 'src/TouchWorldSelection.cs') `
+    (Join-Path $PSScriptRoot 'TouchWorldSelectionTests.cs')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $selection
 exit $LASTEXITCODE

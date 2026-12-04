@@ -1,5 +1,9 @@
 # 殖民地触控创意工坊发布
 
+## 更新现有条目
+
+在 Uploader 选中「殖民地触控」条目 `3850627680`，点 **Edit**。勾 **Update Data**，选择新版上传目录中的 `content` 文件夹，再点 **Publish!**。更新功能只需要上传数据。如果也要更新页面介绍，可勾 **Update Details** 并粘贴新版介绍。发布后可在现有条目页的 **Change Notes** 填写改动说明。
+
 ## 创建首个条目
 
 在 Steam 库的「工具」里打开 **Oxygen Not Included Uploader**，点 **Add**。这里的字段与之前发布的间歇泉 Mod 一样。发布后保留新条目的 ID，今后通过 **Edit** 更新同一条目。参考 [Klei 的模组元数据指南](https://kleiforums.com/forums/topic/158363-setting-up-mod_infoyaml-and-archived_versions/)。
