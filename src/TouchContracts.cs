@@ -85,6 +85,10 @@ namespace OniTouchControls
 
     public sealed class TouchSettings
     {
+        internal const float DefaultDockScalePercent = 75f;
+        internal const float MinimumDockScalePercent = 60f;
+        internal const float MaximumDockScalePercent = 120f;
+
         public bool Enabled = true;
         public bool Toolbar = true;
         public bool Precision;
@@ -96,5 +100,8 @@ namespace OniTouchControls
         public float LongPressSeconds = 0.52f;
         public float ZoomSensitivity = 1f;
         public float AimOffset = 38f;
+        public float DockScalePercent = DefaultDockScalePercent;
+        public float? DockPositionX;
+        public float? DockPositionY;
     }
 }

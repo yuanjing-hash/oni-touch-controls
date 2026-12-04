@@ -178,6 +178,8 @@ namespace OniTouchControls
                 source.Reset();
             if (recognizer != null)
                 recognizer.Reset();
+            if (hud != null)
+                hud.FinishDockDrag();
         }
 
         private void ReleaseInput()

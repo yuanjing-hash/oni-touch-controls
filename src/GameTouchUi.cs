@@ -233,7 +233,7 @@ namespace OniTouchControls
             {
                 try
                 {
-                    if (!cancelled && data.pointerCurrentRaycast.gameObject != null)
+                    if (!cancelled && target.GetComponent<TouchDockDrag>() == null && data.pointerCurrentRaycast.gameObject != null)
                         ExecuteEvents.ExecuteHierarchy(data.pointerCurrentRaycast.gameObject, data, ExecuteEvents.dropHandler);
                 }
                 finally

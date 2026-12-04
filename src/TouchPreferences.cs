@@ -68,6 +68,23 @@ namespace OniTouchControls
             settings.LongPressSeconds = Clamp(settings.LongPressSeconds, .25f, 1.25f, .52f);
             settings.ZoomSensitivity = Clamp(settings.ZoomSensitivity, .4f, 2.5f, 1f);
             settings.AimOffset = Clamp(settings.AimOffset, 0f, 110f, 38f);
+            settings.DockScalePercent = Clamp(settings.DockScalePercent, TouchSettings.MinimumDockScalePercent,
+                TouchSettings.MaximumDockScalePercent, TouchSettings.DefaultDockScalePercent);
+            if (IsFinite(settings.DockPositionX) && IsFinite(settings.DockPositionY))
+            {
+                settings.DockPositionX = Clamp(settings.DockPositionX.Value, 0f, 1f, 0.5f);
+                settings.DockPositionY = Clamp(settings.DockPositionY.Value, 0f, 1f, 0.5f);
+            }
+            else
+            {
+                settings.DockPositionX = null;
+                settings.DockPositionY = null;
+            }
+        }
+
+        private static bool IsFinite(float? value)
+        {
+            return value.HasValue && !float.IsNaN(value.Value) && !float.IsInfinity(value.Value);
         }
 
         private static float Clamp(float value, float minimum, float maximum, float fallback)

@@ -15,4 +15,6 @@ Use the same sequence on a native touchscreen and a remote source that sends Win
 
 While holding a dig or build preview, add a second finger, switch focus, and exercise an interrupted remote session. Each canceled gesture should leave the task queue unchanged. Compare with a normal release that submits the previewed stroke. Also check mouse handoff, window resizes and a scaled desktop.
 
+For the floating controls, tap the settings launcher, change its size with both adjustment buttons, and close settings. Drag the launcher across the map by touch and mouse. Check that the gesture moves the controls without opening settings, panning the map, or committing an active tool. Drag to each viewport edge, reopen settings, restart the game to verify the position and size, and reset placement with both left- and right-handed layouts.
+
 The recorded offline build and fixture results do not establish hardware or remote-session acceptance.

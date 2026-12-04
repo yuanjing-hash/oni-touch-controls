@@ -16,14 +16,24 @@ namespace OniTouchControls
         private static readonly Color Accent = new Color32(33, 99, 96, 255);
         private static readonly Color AimColor = new Color32(255, 215, 121, 255);
         private static readonly Vector2 Center = new Vector2(0.5f, 0.5f);
+        private static readonly Vector2 TopLeft = new Vector2(0f, 1f);
         private const float RowHeight = 42f;
         private const int ToolbarRows = 10;
+        private const float DockWidth = 92f;
+        private const float LauncherHeight = 40f;
+        private const float ToolbarOffset = 46f;
+        private const float ToolbarHeight = ToolbarRows * 39 + 10;
+        private const float OverlayWidth = 152f;
+        private const float OverlayHeight = 7 * 40 + 10;
+        private const float DockMargin = 10f;
 
         private readonly TouchSettings settings;
         private readonly System.Action<TouchCommand> runGameCommand;
         private readonly System.Action settingsChanged;
         private readonly RectTransform root;
         private readonly RectTransform dock;
+        private readonly TouchDockDrag dockDrag;
+        private readonly RectTransform dockDragShield;
         private readonly RectTransform toolbar;
         private readonly RectTransform overlays;
         private readonly RectTransform toolPreview;
@@ -41,6 +51,12 @@ namespace OniTouchControls
         private string currentStatus;
         private int viewportWidth;
         private int viewportHeight;
+        private Vector2 viewportHudSize;
+        private TouchDockBounds dockBounds;
+        private Vector2 dockDragStart;
+        private Vector2 dockDragOrigin;
+        private bool dockMoved;
+        private float dockScale;
 
         public TouchHud(TouchSettings settings, System.Action<TouchCommand> runGameCommand, System.Action settingsChanged)
         {
@@ -93,11 +109,13 @@ namespace OniTouchControls
             diagnostics.textWrappingMode = TextWrappingModes.Normal;
 
             dock = CreateRect(root, "Touch controls");
-            AddButton(dock, L("触控设置", "Touch settings"), 14, OpenSettings, Accent,
-                new Vector2(0, 1), new Vector2(0, 1), Vector2.zero, new Vector2(92, 40));
+            Image launcher = AddButton(dock, L("触控设置", "Touch settings"), 14, OpenSettings, Accent,
+                TopLeft, TopLeft, Vector2.zero, new Vector2(DockWidth, LauncherHeight));
+            dockDrag = launcher.gameObject.AddComponent<TouchDockDrag>();
+            dockDrag.Initialize(this);
 
             toolbar = CreatePanel(dock, "Touch toolbar", Panel);
-            Place(toolbar, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -46), new Vector2(92, ToolbarRows * 39 + 10));
+            Place(toolbar, TopLeft, TopLeft, new Vector2(0, -ToolbarOffset), new Vector2(DockWidth, ToolbarHeight));
             AddToolbarButton(0, L("暂停／继续", "Pause"), TouchCommand.Pause);
             AddToolbarButton(1, L("1 倍速", "Speed 1"), TouchCommand.SpeedOne);
             AddToolbarButton(2, L("2 倍速", "Speed 2"), TouchCommand.SpeedTwo);
@@ -118,6 +136,10 @@ namespace OniTouchControls
             AddOverlayButton(5, L("自动化", "Automation"), TouchCommand.OverlayAutomation);
             AddOverlayButton(6, L("运输轨道", "Conveyors"), TouchCommand.OverlayConveyors);
             overlays.gameObject.SetActive(false);
+            // A captured HUD drag must not send its release to a Unity drop target underneath.
+            dockDragShield = CreatePanel(root, "Floating controls drag shield", new Color32(0, 0, 0, 1));
+            Stretch(dockDragShield, 0, 0, 0, 0);
+            dockDragShield.gameObject.SetActive(false);
             viewportWidth = Screen.width;
             viewportHeight = Screen.height;
             ApplySettings();
@@ -127,7 +149,7 @@ namespace OniTouchControls
         {
             int width = Screen.width;
             int height = Screen.height;
-            bool resized = viewportWidth != width || viewportHeight != height;
+            bool resized = viewportWidth != width || viewportHeight != height || viewportHudSize != root.rect.size;
             if (inGame == value && !resized)
                 return;
             viewportWidth = width;
@@ -135,6 +157,7 @@ namespace OniTouchControls
             inGame = value;
             if (!value || resized)
             {
+                dockDrag.Finish();
                 CloseTransient();
                 SetToolPreview(null, null, false);
                 SetAim(null, null);
@@ -145,6 +168,39 @@ namespace OniTouchControls
         public void RefreshSettings()
         {
             ApplySettings();
+        }
+
+        internal void FinishDockDrag()
+        {
+            dockDrag.Finish();
+        }
+
+        internal void BeginDockDrag(Vector2 pressPosition)
+        {
+            dockDragStart = ScreenToHud(pressPosition);
+            dockDragOrigin = dock.anchoredPosition;
+            dockMoved = false;
+            dockDragShield.gameObject.SetActive(true);
+        }
+
+        internal void MoveDockDrag(Vector2 screenPosition)
+        {
+            Vector2 requested = dockDragOrigin + ScreenToHud(screenPosition) - dockDragStart;
+            TouchPoint fraction = dockBounds.Fraction(new TouchPoint(requested.x, requested.y));
+            TouchPoint next = dockBounds.Position(fraction.X, fraction.Y);
+            if (dock.anchoredPosition == new Vector2(next.X, next.Y))
+                return;
+            settings.DockPositionX = fraction.X;
+            settings.DockPositionY = fraction.Y;
+            dockMoved = true;
+            PositionDock(next);
+        }
+
+        internal void EndDockDrag()
+        {
+            dockDragShield.gameObject.SetActive(false);
+            if (dockMoved)
+                settingsChanged?.Invoke();
         }
 
         public void SetStatus(string status)
@@ -270,6 +326,7 @@ namespace OniTouchControls
         {
             if (root == null)
                 return;
+            dockDrag.Finish();
             root.gameObject.SetActive(false);
             refreshSettings.Clear();
             UnityEngine.Object.Destroy(root.gameObject);
@@ -311,6 +368,7 @@ namespace OniTouchControls
 
         private void OpenSettings()
         {
+            dockDrag.Finish();
             Rect dimensions = root.rect;
             float width = Mathf.Min(410f, dimensions.width - 32f);
             float height = Mathf.Min(548f, dimensions.height - 32f);
@@ -318,24 +376,37 @@ namespace OniTouchControls
                 return;
 
             var popup = CreateModal(L("触控设置", "Touch settings"), new Vector2(width, height));
-            const int rows = 11;
+            const int rows = 13;
             RectTransform content = CreateScrollPanel(popup, rows * RowHeight);
             float rowWidth = width - 34f;
-            AddToggle(content, 0, rowWidth, L("启用触控", "Touch controls"), () => settings.Enabled, value => settings.Enabled = value);
-            AddToggle(content, 1, rowWidth, L("游戏内工具栏", "In-game toolbar"), () => settings.Toolbar, value => settings.Toolbar = value);
-            AddToggle(content, 2, rowWidth, L("精确施工", "Precision aim"), () => settings.Precision, value => settings.Precision = value);
-            AddToggle(content, 3, rowWidth, L("左手布局", "Left-handed layout"), () => settings.LeftHanded, value => settings.LeftHanded = value);
-            AddToggle(content, 4, rowWidth, L("输入诊断", "Input diagnostics"), () => settings.Diagnostics, value => settings.Diagnostics = value);
-            AddToggle(content, 5, rowWidth, L("双击执行备用操作", "Double tap for alternate action"), () => settings.DoubleTapAlternate, value => settings.DoubleTapAlternate = value);
-            AddToggle(content, 6, rowWidth, L("双指轻点取消工具", "Two-finger tap cancels tool"), () => settings.TwoFingerTapCancel, value => settings.TwoFingerTapCancel = value);
-            AddAdjustment(content, 7, rowWidth, L("拖动阈值", "Drag threshold"), () => settings.DragThreshold,
+            AddAdjustment(content, 0, rowWidth, L("悬浮控件大小", "Floating controls size"), () => settings.DockScalePercent,
+                value => settings.DockScalePercent = value, 5f, TouchSettings.MinimumDockScalePercent,
+                TouchSettings.MaximumDockScalePercent, "0", "%");
+            AddSettingTitle(content, 1, rowWidth, L("悬浮控件位置", "Floating controls position"), 84);
+            AddButton(content, L("重置", "Reset"), 14, ResetDockPosition, ButtonFill,
+                TopLeft, TopLeft, new Vector2(rowWidth - 70f, -RowHeight), new Vector2(66f, 35f));
+            AddToggle(content, 2, rowWidth, L("启用触控", "Touch controls"), () => settings.Enabled, value => settings.Enabled = value);
+            AddToggle(content, 3, rowWidth, L("游戏内工具栏", "In-game toolbar"), () => settings.Toolbar, value => settings.Toolbar = value);
+            AddToggle(content, 4, rowWidth, L("精确施工", "Precision aim"), () => settings.Precision, value => settings.Precision = value);
+            AddToggle(content, 5, rowWidth, L("左手布局", "Left-handed layout"), () => settings.LeftHanded, value => settings.LeftHanded = value);
+            AddToggle(content, 6, rowWidth, L("输入诊断", "Input diagnostics"), () => settings.Diagnostics, value => settings.Diagnostics = value);
+            AddToggle(content, 7, rowWidth, L("双击执行备用操作", "Double tap for alternate action"), () => settings.DoubleTapAlternate, value => settings.DoubleTapAlternate = value);
+            AddToggle(content, 8, rowWidth, L("双指轻点取消工具", "Two-finger tap cancels tool"), () => settings.TwoFingerTapCancel, value => settings.TwoFingerTapCancel = value);
+            AddAdjustment(content, 9, rowWidth, L("拖动阈值", "Drag threshold"), () => settings.DragThreshold,
                 value => settings.DragThreshold = value, 2f, 4f, 36f, "0", " px");
-            AddAdjustment(content, 8, rowWidth, L("长按时长", "Long press"), () => settings.LongPressSeconds,
+            AddAdjustment(content, 10, rowWidth, L("长按时长", "Long press"), () => settings.LongPressSeconds,
                 value => settings.LongPressSeconds = value, 0.05f, 0.25f, 1.25f, "0.00", " s");
-            AddAdjustment(content, 9, rowWidth, L("缩放灵敏度", "Zoom sensitivity"), () => settings.ZoomSensitivity,
+            AddAdjustment(content, 11, rowWidth, L("缩放灵敏度", "Zoom sensitivity"), () => settings.ZoomSensitivity,
                 value => settings.ZoomSensitivity = value, 0.1f, 0.4f, 2.5f, "0.0", "");
-            AddAdjustment(content, 10, rowWidth, L("准星偏移", "Aim offset"), () => settings.AimOffset,
+            AddAdjustment(content, 12, rowWidth, L("准星偏移", "Aim offset"), () => settings.AimOffset,
                 value => settings.AimOffset = value, 6f, 0f, 110f, "0", " px");
+        }
+
+        private void ResetDockPosition()
+        {
+            settings.DockPositionX = null;
+            settings.DockPositionY = null;
+            ApplySettingsChange();
         }
 
         private RectTransform CreateModal(string title, Vector2 size)
@@ -455,18 +526,30 @@ namespace OniTouchControls
                 toolPreview.gameObject.SetActive(false);
 
             float edge = settings.LeftHanded ? 0f : 1f;
-            float offset = settings.LeftHanded ? 10f : -10f;
-            var anchor = new Vector2(edge, 0.5f);
-            var pivot = new Vector2(edge, 1f);
-            Place(dock, anchor, pivot, new Vector2(offset, showTools ? 230 : 22), new Vector2(92, showTools ? 448 : 40));
-            Place(overlays, new Vector2(0, 1), new Vector2(0, 1), new Vector2(settings.LeftHanded ? 99 : -158, -114),
-                new Vector2(152, 7 * 40 + 10));
+            float offset = settings.LeftHanded ? DockMargin : -DockMargin;
+            viewportHudSize = root.rect.size;
+            float dockHeight = showTools ? ToolbarOffset + ToolbarHeight : LauncherHeight;
+            dockScale = settings.DockScalePercent / 100f;
+            dock.localScale = new Vector3(dockScale, dockScale, 1f);
+            dockBounds = new TouchDockBounds(viewportHudSize.x, viewportHudSize.y, DockWidth * dockScale, dockHeight * dockScale, DockMargin);
+            Place(dock, Center, TopLeft, Vector2.zero, new Vector2(DockWidth, dockHeight));
+            PositionDock(dockBounds.Position(settings.DockPositionX ?? edge, settings.DockPositionY ?? 0.5f));
 
             diagnosticsPanel.gameObject.SetActive(settings.Diagnostics);
             Vector2 diagnosticAnchor = new Vector2(1f - edge, 0);
             Place(diagnosticsPanel, diagnosticAnchor, diagnosticAnchor, new Vector2(-offset, 74), new Vector2(360, 48));
             foreach (System.Action refresh in refreshSettings)
                 refresh();
+        }
+
+        private void PositionDock(TouchPoint position)
+        {
+            dock.anchoredPosition = new Vector2(position.X, position.Y);
+            bool opensRight = position.X + DockWidth * dockScale * 0.5f < 0f;
+            float overlayX = opensRight ? DockWidth + 7f : -OverlayWidth - 7f;
+            float overlayBottomLimit = -viewportHudSize.y * 0.5f + DockMargin + OverlayHeight * dockScale;
+            float overlayY = Mathf.Max(-114f, (overlayBottomLimit - position.Y) / dockScale);
+            Place(overlays, TopLeft, TopLeft, new Vector2(overlayX, overlayY), new Vector2(OverlayWidth, OverlayHeight));
         }
 
         private void CreateAimLine(Vector2 position, Vector2 size)
@@ -503,8 +586,13 @@ namespace OniTouchControls
 
         private Vector2 ScreenToHud(TouchPoint point)
         {
+            return ScreenToHud(new Vector2(point.X, point.Y));
+        }
+
+        private Vector2 ScreenToHud(Vector2 point)
+        {
             Vector2 local;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(root, new Vector2(point.X, point.Y), null, out local);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(root, point, null, out local);
             return local;
         }
 
