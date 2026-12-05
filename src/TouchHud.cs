@@ -18,7 +18,7 @@ namespace OniTouchControls
         private static readonly Color AimColor = new Color32(255, 215, 121, 255);
         private static readonly Vector2 Center = new Vector2(0.5f, 0.5f);
         private static readonly Vector2 TopLeft = new Vector2(0f, 1f);
-        private static readonly Vector2 DiagnosticsSize = new Vector2(595f, 115f);
+        private static readonly Vector2 DiagnosticsSize = new Vector2(595f, 146f);
         private const float RowHeight = 42f;
         private const float DockWidth = 88f;
         private const float LauncherHeight = 36f;

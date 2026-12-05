@@ -23,6 +23,8 @@ If the handoff still fails, turn on input diagnostics before repeating the A/B s
 
 To separate a retained selection from a new selection at the mouse cursor, click object A with the mouse, move the mouse to C without clicking, then touch B. The diagnostic build shows the contact, gesture route, world hit and immediate selection, current selection, and latest forwarded left-button press. The left-button location uses window client coordinates and its time is shown relative to the touch sample. A remaining selection of A requires a different investigation from a newly selected C.
 
+Repeat with clearly different objects and with space containing a gas or liquid. For a selected cell proxy, check that its actual object cell matches the touched world cell. Check that the selected cell remains in the details panel after moving the mouse and that a second tap on the same cell works. Include a solid building, overlapping targets reached by long press, and an overlay with different cell eligibility.
+
 The recorded offline build and fixture results do not establish hardware or remote-session acceptance.
 
 ## HUD performance comparison

@@ -108,9 +108,21 @@ namespace OniTouchControls
             string label = target.GetName();
             if (string.IsNullOrEmpty(label))
                 label = target.gameObject.name ?? "?";
+            label = STRINGS.UI.StripLinkFormatting(label);
             if (label.Length > 14)
                 label = label.Substring(0, 14) + "…";
-            return label.Replace('\r', ' ').Replace('\n', ' ') + "@" + Grid.PosToCell(target.transform.position);
+            int cell = Grid.PosToCell(target.gameObject);
+            var select = SelectTool.Instance;
+            if (select != null && select.selected == target)
+            {
+                var proxy = target.GetComponent<CellSelectionObject>();
+                var backwall = target.GetComponent<BackwallSelectionObject>();
+                if (proxy != null)
+                    cell = proxy.SelectedCell;
+                else if (backwall != null)
+                    cell = backwall.SelectedCell;
+            }
+            return label.Replace('\r', ' ').Replace('\n', ' ') + "@" + cell;
         }
 
         public void LongPress(TouchRoute route, TouchPoint point)
@@ -126,9 +138,15 @@ namespace OniTouchControls
                 return;
 
             selectables.Clear();
-            TouchWorldSelection.Collect(select, point, selectables);
-
             var targets = new List<TouchTarget>();
+            TouchWorldSelection.Collect(select, point, cell, selectables, () => AddTouchTargets(select, point, cell, targets));
+            selectables.Clear();
+            if (targets.Count > 0)
+                hud.ShowTargets(targets, point);
+        }
+
+        private void AddTouchTargets(SelectTool select, TouchPoint point, int cell, List<TouchTarget> targets)
+        {
             foreach (var candidate in selectables)
             {
                 if (candidate == null || !candidate.isActiveAndEnabled || !candidate.IsSelectable)
@@ -140,12 +158,9 @@ namespace OniTouchControls
                 targets.Add(new TouchTarget(label, TargetDetail(target), delegate
                 {
                     if (select != null && target != null && target.isActiveAndEnabled && target.IsSelectable)
-                        select.Select(target, false);
+                        TouchWorldSelection.SelectChoice(select, target, point, cell);
                 }));
             }
-            selectables.Clear();
-            if (targets.Count > 0)
-                hud.ShowTargets(targets, point);
         }
 
         public void AlternateTap(TouchRoute route, TouchPoint point)
