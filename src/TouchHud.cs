@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 namespace OniTouchControls
 {
-    public sealed class TouchHud : ITouchHud, ITouchAreaPreview, IDisposable
+    public sealed class TouchHud : ITouchHud, ITouchAreaPreview, ITouchRoutePreview, IDisposable
     {
         private static readonly Color Ink = new Color32(236, 244, 241, 255);
         private static readonly Color Muted = new Color32(176, 200, 201, 255);
@@ -26,6 +26,10 @@ namespace OniTouchControls
         private const float ToolbarHeight = 134f;
         private const float OverlayWidth = 226f;
         private const float OverlayHeight = 156f;
+        private const float BuildStripWidth = 290f;
+        private const float BuildStripHeight = 60f;
+        private const float MinimumBuildStripScale = 0.9f;
+        private const int MaxPreviewRouteSegments = 96;
         private const float MenuGap = 8f;
         private const float DockMargin = 10f;
 
@@ -43,9 +47,15 @@ namespace OniTouchControls
         private readonly TextMeshProUGUI precisionButtonLabel;
         private readonly Image overlayButton;
         private readonly RectTransform overlays;
+        private readonly RectTransform buildStrip;
+        private readonly Button buildPlace;
+        private readonly Button buildRotate;
+        private readonly Button buildExit;
         private readonly RectTransform toolPreview;
         private readonly RectTransform previewArea;
         private readonly RectTransform previewLine;
+        private readonly RectTransform previewRoute;
+        private readonly RectTransform[] previewRouteSegments = new RectTransform[MaxPreviewRouteSegments];
         private readonly RectTransform aim;
         private readonly RectTransform aimCaptionPanel;
         private readonly TextMeshProUGUI aimCaption;
@@ -58,6 +68,7 @@ namespace OniTouchControls
         private Vector2 settingsDialogSize;
         private bool inGame;
         private bool toolbarExpanded;
+        private bool building;
         private string currentStatus;
         private int viewportWidth;
         private int viewportHeight;
@@ -67,6 +78,7 @@ namespace OniTouchControls
         private Vector2 dockDragOrigin;
         private bool dockMoved;
         private float dockScale;
+        private int visibleRouteSegments;
 
         public TouchHud(TouchSettings settings, System.Action<TouchCommand> runGameCommand, System.Action settingsChanged)
         {
@@ -99,6 +111,9 @@ namespace OniTouchControls
             SetPreviewEdge(CreatePanel(previewArea, "Left edge", AimColor, false), false, 0);
             SetPreviewEdge(CreatePanel(previewArea, "Right edge", AimColor, false), false, 1);
             previewLine = CreatePanel(toolPreview, "Preview line", AimColor, false);
+            previewRoute = CreateRect(toolPreview, "Preview build route");
+            Stretch(previewRoute, 0, 0, 0, 0);
+            previewRoute.gameObject.SetActive(false);
             toolPreview.gameObject.SetActive(false);
 
             aim = CreateRect(root, "Precision crosshair");
@@ -161,6 +176,16 @@ namespace OniTouchControls
             AddOverlayButton(6, L("运输轨道", "Conveyors"), TouchCommand.OverlayConveyors);
             overlays.gameObject.SetActive(false);
             toolbar.gameObject.SetActive(false);
+
+            buildStrip = CreatePanel(dock, "Touch building controls", Panel);
+            Place(buildStrip, TopLeft, TopLeft, Vector2.zero, new Vector2(BuildStripWidth, BuildStripHeight));
+            buildExit = AddBuildButton(L("退出建造", "Exit build"), TouchCommand.ExitBuild, ButtonFill, 104);
+            buildRotate = AddBuildButton(L("旋转", "Rotate"), TouchCommand.Rotate, ButtonFill, 68);
+            buildPlace = AddBuildButton(L("放置", "Place"), TouchCommand.CommitBuild, Accent, 94);
+            buildRotate.interactable = false;
+            buildPlace.interactable = false;
+            buildStrip.gameObject.SetActive(false);
+
             // A captured HUD drag must not send its release to a Unity drop target underneath.
             dockDragShield = CreatePanel(root, "Floating controls drag shield", new Color32(0, 0, 0, 1));
             Stretch(dockDragShield, 0, 0, 0, 0);
@@ -195,6 +220,19 @@ namespace OniTouchControls
         public void RefreshSettings()
         {
             ApplySettings();
+        }
+
+        internal bool HasOpenDialog => modal != null;
+
+        internal void SetBuildContext(bool isActive, bool canPlace, bool canRotate)
+        {
+            if (building == isActive && buildPlace.interactable == canPlace && buildRotate.interactable == canRotate)
+                return;
+
+            building = isActive;
+            buildPlace.interactable = canPlace;
+            buildRotate.interactable = canRotate;
+            UpdateBuildStrip();
         }
 
         internal void FinishDockDrag()
@@ -336,6 +374,8 @@ namespace OniTouchControls
 
         public void SetToolPreview(TouchPoint? start, TouchPoint? end, bool line)
         {
+            if (previewRoute.gameObject.activeSelf)
+                previewRoute.gameObject.SetActive(false);
             if (!start.HasValue || !end.HasValue || !inGame || !settings.Enabled)
             {
                 toolPreview.gameObject.SetActive(false);
@@ -350,16 +390,60 @@ namespace OniTouchControls
             previewLine.gameObject.SetActive(useLine);
             previewArea.gameObject.SetActive(!useLine);
             if (useLine)
-            {
-                Place(previewLine, Center, Center, middle, new Vector2(length.magnitude, 3f));
-                previewLine.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(length.y, length.x) * Mathf.Rad2Deg);
-            }
+                PositionPreviewLine(previewLine, middle, length);
             else
             {
                 var size = new Vector2(Mathf.Max(18f, Mathf.Abs(length.x)), Mathf.Max(18f, Mathf.Abs(length.y)));
                 Place(previewArea, Center, Center, middle, size);
             }
             toolPreview.gameObject.SetActive(true);
+        }
+
+        public void SetBuildRoutePreview(IReadOnlyList<TouchPoint> points)
+        {
+            if (points == null || points.Count < 2 || !inGame || !settings.Enabled || modal != null)
+            {
+                SetToolPreview(null, null, false);
+                return;
+            }
+
+            previewArea.gameObject.SetActive(false);
+            previewLine.gameObject.SetActive(false);
+            // Show consecutive samples of a long route near the aim point without a chord across omitted bends.
+            int first = Math.Max(0, points.Count - 1 - MaxPreviewRouteSegments);
+            Vector2 previous = ScreenToHud(points[first]);
+            int shown = 0;
+            for (int i = first + 1; i < points.Count; ++i)
+            {
+                Vector2 next = ScreenToHud(points[i]);
+                Vector2 length = next - previous;
+                if (length.sqrMagnitude <= 1f)
+                    continue;
+
+                var segment = previewRouteSegments[shown];
+                if (segment == null)
+                {
+                    segment = CreatePanel(previewRoute, "Build route segment", AimColor, false);
+                    previewRouteSegments[shown] = segment;
+                }
+                PositionPreviewLine(segment, (previous + next) * 0.5f, length);
+                if (shown >= visibleRouteSegments)
+                    segment.gameObject.SetActive(true);
+                ++shown;
+                previous = next;
+            }
+
+            for (int i = shown; i < visibleRouteSegments; ++i)
+                previewRouteSegments[i].gameObject.SetActive(false);
+            visibleRouteSegments = shown;
+            previewRoute.gameObject.SetActive(shown != 0);
+            toolPreview.gameObject.SetActive(shown != 0);
+        }
+
+        private static void PositionPreviewLine(RectTransform line, Vector2 middle, Vector2 length)
+        {
+            Place(line, Center, Center, middle, new Vector2(length.magnitude, 3f));
+            line.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(length.y, length.x) * Mathf.Rad2Deg);
         }
 
         public bool CloseTransient()
@@ -370,6 +454,7 @@ namespace OniTouchControls
                 if (modal != settingsDialog)
                     UnityEngine.Object.Destroy(modal.gameObject);
                 modal = null;
+                UpdateBuildStrip();
                 return true;
             }
             if (overlays.gameObject.activeSelf)
@@ -454,6 +539,7 @@ namespace OniTouchControls
                 SetOverlays(false);
                 modal = settingsDialog;
                 modal.gameObject.SetActive(true);
+                UpdateBuildStrip();
                 RefreshSettingsFields();
                 return;
             }
@@ -506,6 +592,7 @@ namespace OniTouchControls
             CloseTransient();
             SetOverlays(false);
             modal = CreateRect(root, "Touch dialog");
+            UpdateBuildStrip();
             Stretch(modal, 0, 0, 0, 0);
 
             RectTransform backdrop = CreatePanel(modal, "Dismiss dialog", new Color32(0, 0, 0, 85));
@@ -620,7 +707,7 @@ namespace OniTouchControls
             if (!settings.Enabled || !settings.Precision)
                 aim.gameObject.SetActive(false);
             if (!settings.Enabled)
-                toolPreview.gameObject.SetActive(false);
+                SetToolPreview(null, null, false);
 
             float edge = settings.LeftHanded ? 0f : 1f;
             float offset = settings.LeftHanded ? DockMargin : -DockMargin;
@@ -631,6 +718,9 @@ namespace OniTouchControls
                 DockWidth * dockScale, LauncherHeight * dockScale, DockMargin);
             TouchPoint position = dockBounds.Position(settings.DockPositionX ?? edge, settings.DockPositionY ?? 0.5f);
             dock.anchoredPosition = new Vector2(position.X, position.Y);
+            buildExit.GetComponent<RectTransform>().anchoredPosition = new Vector2(settings.LeftHanded ? 180 : 6, -6);
+            buildRotate.GetComponent<RectTransform>().anchoredPosition = new Vector2(settings.LeftHanded ? 106 : 116, -6);
+            buildPlace.GetComponent<RectTransform>().anchoredPosition = new Vector2(settings.LeftHanded ? 6 : 190, -6);
             UpdateToolbar();
 
             diagnosticsPanel.gameObject.SetActive(settings.Diagnostics);
@@ -667,6 +757,7 @@ namespace OniTouchControls
                 PositionMenus();
             else
                 SetOverlays(false);
+            UpdateBuildStrip(true);
         }
 
         private void SetOverlays(bool visible)
@@ -677,6 +768,7 @@ namespace OniTouchControls
             overlayButton.color = visible ? Accent : ButtonFill;
             if (visible)
                 PositionMenus();
+            UpdateBuildStrip(true);
         }
 
         private void PositionDock(TouchPoint position)
@@ -684,6 +776,7 @@ namespace OniTouchControls
             dock.anchoredPosition = new Vector2(position.X, position.Y);
             if (toolbarExpanded)
                 PositionMenus();
+            UpdateBuildStrip(true);
         }
 
         private void PositionMenus()
@@ -722,6 +815,55 @@ namespace OniTouchControls
             return new Vector2(Mathf.Clamp(x, left, right), Mathf.Clamp(y, bottom, top));
         }
 
+        private void UpdateBuildStrip(bool reflow = false)
+        {
+            bool visible = building && inGame && settings.Enabled && modal == null;
+            if (!visible && previewRoute.gameObject.activeSelf)
+                SetToolPreview(null, null, false);
+            if (buildStrip.gameObject.activeSelf != visible)
+            {
+                buildStrip.gameObject.SetActive(visible);
+                reflow = visible;
+            }
+            if (visible && reflow)
+                PositionBuildStrip();
+        }
+
+        private void PositionBuildStrip()
+        {
+            float scale = Mathf.Min(Mathf.Max(dockScale, MinimumBuildStripScale),
+                Mathf.Min((viewportHudSize.x - 2 * DockMargin) / BuildStripWidth,
+                    (viewportHudSize.y - 2 * DockMargin) / BuildStripHeight));
+            scale = Mathf.Max(0.01f, scale);
+            buildStrip.localScale = Vector3.one * (scale / dockScale);
+
+            Vector2 origin = dock.anchoredPosition;
+            float launcherWidth = DockWidth * dockScale;
+            float top = origin.y;
+            float bottom = top - LauncherHeight * dockScale;
+            if (toolbar.gameObject.activeSelf)
+                IncludeDockMenu(OriginY(toolbar), ToolbarHeight * dockScale, ref top, ref bottom);
+            if (overlays.gameObject.activeSelf)
+                IncludeDockMenu(OriginY(overlays), OverlayHeight * dockScale, ref top, ref bottom);
+
+            var size = new Vector2(BuildStripWidth, BuildStripHeight) * scale;
+            float limit = viewportHudSize.y * 0.5f - DockMargin;
+            float below = bottom + limit;
+            float above = limit - top;
+            bool opensAbove = below < size.y + MenuGap && above > below;
+            float y = opensAbove ? top + MenuGap + size.y : bottom - MenuGap;
+            float x = origin.x + launcherWidth * 0.5f < 0f ? origin.x : origin.x + launcherWidth - size.x;
+            buildStrip.anchoredPosition = (ClampMenu(x, y, size) - origin) / dockScale;
+        }
+
+        private float OriginY(RectTransform menu) => dock.anchoredPosition.y + menu.anchoredPosition.y * dockScale;
+
+        private static void IncludeDockMenu(float menuTop, float menuHeight, ref float top, ref float bottom)
+        {
+            top = Mathf.Max(top, menuTop);
+            bottom = Mathf.Min(bottom, menuTop - menuHeight);
+        }
+
         private void CreateAimLine(Vector2 position, Vector2 size)
         {
             RectTransform outline = CreatePanel(aim, "Crosshair outline", new Color32(0, 0, 0, 235), false);
@@ -744,6 +886,12 @@ namespace OniTouchControls
         {
             return AddButton(parent, title, 14, () => Execute(command), ButtonFill, TopLeft, TopLeft,
                 new Vector2(left, -top), new Vector2(width, height));
+        }
+
+        private Button AddBuildButton(string title, TouchCommand command, Color fill, float width)
+        {
+            return AddButton(buildStrip, title, 17, () => Execute(command), fill, TopLeft, TopLeft,
+                Vector2.zero, new Vector2(width, 48)).GetComponent<Button>();
         }
 
         private void AddOverlayButton(int index, string title, TouchCommand command)

@@ -38,6 +38,14 @@ namespace OniTouchControls
                 {
                     UnityEngine.Debug.LogWarning("[ONI Touch Controls] Could not enable touch hover cards: " + error.Message);
                 }
+                try
+                {
+                    GameTouchActions.InstallBuildFocus(harmony);
+                }
+                catch (Exception error)
+                {
+                    UnityEngine.Debug.LogWarning("[ONI Touch Controls] Could not keep the touch build preview focused: " + error.Message);
+                }
                 host.AddComponent<TouchRuntime>().Initialize(hoverAvailable);
             }
             catch (Exception error)
@@ -66,6 +74,8 @@ namespace OniTouchControls
         private bool hoverAvailable;
         private double newestTouchDown = double.NegativeInfinity;
         private bool hasTouchHover;
+        private bool mouseTookBuildInput;
+        private double buildTouchAfter = double.NegativeInfinity;
         private bool diagnosticsFeed;
         private TouchContact? diagnosticContact;
         private Vector3 diagnosticMousePosition;
@@ -81,7 +91,7 @@ namespace OniTouchControls
             hoverAvailable = enableHover;
             if (hoverAvailable)
                 game.OnMapTap = TrackTouchHover;
-            feed = hoverAvailable ? (System.Action<TouchContact>)CaptureAndFeed : recognizer.Feed;
+            feed = CaptureAndFeed;
             ConfigureDiagnosticFeed();
             shownInGame = false;
             hud.SetInGame(false);
@@ -113,6 +123,14 @@ namespace OniTouchControls
             else if (settings.Enabled && focused)
                 UpdateInput(now);
 
+            bool canPlace = false;
+            bool canRotate = false;
+            if (hud.HasOpenDialog)
+                game.ClearTouchBuildPlan();
+            bool showBuild = inGame && settings.Enabled && focused && !hud.HasOpenDialog &&
+                game.GetBuildContext(out canPlace, out canRotate);
+            hud.SetBuildContext(showBuild, canPlace, canRotate);
+
             if (now >= nextStatus)
             {
                 nextStatus = now + .25d;
@@ -137,14 +155,14 @@ namespace OniTouchControls
                     source = new WindowsTouchSource(MoonoPointerPosition.IsAvailable
                         ? (System.Action<Vector2>)MoonoPointerPosition.Set : null);
                     source.TrackMouseButtons = diagnosticsFeed;
-                    source.TrackMouseActivity = hoverAvailable;
-                    if (hoverAvailable)
-                        source.MouseActivity = ClearTouchHover;
+                    source.TrackMouseActivity = true;
+                    source.MouseActivity = OnMouseActivity;
                 }
 
                 if (!source.IsAttached && attachedLogged)
                 {
                     recognizer.Reset();
+                    game.ClearTouchBuildPlan();
                     ClearDiagnosticContact();
                     ClearTouchHover();
                     attachedLogged = false;
@@ -163,6 +181,16 @@ namespace OniTouchControls
                 if (!source.IsAttached)
                     return;
 
+                if (mouseTookBuildInput)
+                {
+                    mouseTookBuildInput = false;
+                    if (game.GetBuildContext(out _, out _))
+                    {
+                        buildTouchAfter = source.LastMouseActivitySeconds ?? now;
+                        recognizer.Reset();
+                    }
+                    game.ClearTouchBuildPlan();
+                }
                 source.Drain(feed);
                 recognizer.Tick(now);
             }
@@ -189,12 +217,10 @@ namespace OniTouchControls
                 source.TrackMouseButtons = diagnosticsFeed;
             if (diagnosticsFeed)
             {
-                feed = CaptureAndFeed;
                 recognizer.TraceGesture = CaptureGesture;
             }
             else
             {
-                feed = hoverAvailable ? (System.Action<TouchContact>)CaptureAndFeed : recognizer.Feed;
                 recognizer.TraceGesture = null;
             }
             ClearDiagnosticContact();
@@ -202,6 +228,11 @@ namespace OniTouchControls
 
         private void CaptureAndFeed(TouchContact contact)
         {
+            if (contact.Phase == ContactPhase.CancelAll)
+                game.ClearTouchBuildPlan();
+            else if (contact.Seconds <= buildTouchAfter)
+                return; // A real mouse event superseded this queued touch.
+
             if (hoverAvailable)
             {
                 if (contact.Phase == ContactPhase.Down)
@@ -209,7 +240,7 @@ namespace OniTouchControls
                 if (contact.Phase == ContactPhase.Down || contact.Phase == ContactPhase.Cancel || contact.Phase == ContactPhase.CancelAll)
                     ClearTouchHover();
             }
-            // A settings tap can change the feed while the current queue is still draining.
+            // A settings tap can change diagnostics while the current queue is still draining.
             if (diagnosticsFeed)
             {
                 if (contact.Phase == ContactPhase.CancelAll)
@@ -243,6 +274,13 @@ namespace OniTouchControls
             if (hasTouchHover)
                 TouchHoverCard.Clear();
             hasTouchHover = false;
+        }
+
+        private void OnMouseActivity()
+        {
+            ClearTouchHover();
+            GameTouchActions.ReleaseBuildFocus();
+            mouseTookBuildInput = true;
         }
 
         private void CaptureGesture(TouchRoute route, string action)
@@ -315,6 +353,9 @@ namespace OniTouchControls
         {
             ClearDiagnosticContact();
             ClearTouchHover();
+            mouseTookBuildInput = false;
+            buildTouchAfter = double.NegativeInfinity;
+            game?.ClearTouchBuildPlan();
             newestTouchDown = double.NegativeInfinity;
             if (source != null)
                 source.Reset();

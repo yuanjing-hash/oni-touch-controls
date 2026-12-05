@@ -59,7 +59,7 @@ namespace OniTouchControls
         Pause, SpeedOne, SpeedTwo, SpeedThree, Cancel, Rotate, PriorityDown,
         PriorityUp, ToggleOverlays, TogglePrecision, ToggleDiagnostics, ToggleSettings,
         OverlayOxygen, OverlayPower, OverlayTemperature, OverlayPlumbing,
-        OverlayVentilation, OverlayAutomation, OverlayConveyors
+        OverlayVentilation, OverlayAutomation, OverlayConveyors, CommitBuild, ExitBuild
     }
 
     public sealed class TouchTarget

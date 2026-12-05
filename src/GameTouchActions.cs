@@ -10,6 +10,11 @@ namespace OniTouchControls
         void SetToolPreview(TouchPoint? start, TouchPoint? end, bool line);
     }
 
+    public interface ITouchRoutePreview
+    {
+        void SetBuildRoutePreview(IReadOnlyList<TouchPoint> points);
+    }
+
     public sealed partial class GameTouchActions : ITouchActions
     {
         private readonly TouchSettings settings;
@@ -178,6 +183,11 @@ namespace OniTouchControls
             {
                 var player = PlayerController.Instance;
                 var tool = player == null ? null : player.ActiveTool;
+                if (IsConstructionTool(tool))
+                {
+                    ExitTouchBuild();
+                    return;
+                }
                 Vector3 position;
                 int cell;
                 var controller = InputController();
@@ -233,7 +243,6 @@ namespace OniTouchControls
         public void RunCommand(TouchCommand command)
         {
             var speed = SpeedControlScreen.Instance;
-            var player = PlayerController.Instance;
             switch (command)
             {
                 case TouchCommand.Pause:
@@ -251,13 +260,9 @@ namespace OniTouchControls
                 case TouchCommand.Cancel:
                     RunCancel();
                     break;
-                case TouchCommand.Rotate:
-                    if (player != null)
-                    {
-                        var build = player.ActiveTool as BuildTool;
-                        if (build != null && build.CanRotate()) build.TryRotate();
-                    }
-                    break;
+                case TouchCommand.Rotate: RotateTouchBuild(); break;
+                case TouchCommand.CommitBuild: CommitTouchBuild(); break;
+                case TouchCommand.ExitBuild: ExitTouchBuild(); break;
                 case TouchCommand.PriorityDown: ChangePriority(-1); break;
                 case TouchCommand.PriorityUp: ChangePriority(1); break;
                 case TouchCommand.OverlayOxygen: SetOverlay(OverlayModes.Oxygen.ID); break;
@@ -274,6 +279,8 @@ namespace OniTouchControls
         {
             Cancel(TouchRoute.Ignore);
             if (hud.CloseTransient())
+                return;
+            if (ExitTouchBuild())
                 return;
             var controller = InputController();
             var screens = KScreenManager.Instance;
@@ -344,9 +351,18 @@ namespace OniTouchControls
             if (drag != null && drag.Dragging)
                 return;
 
+            if (IsConstructionTool(tool))
+            {
+                if (!TryBeginTouchBuild(drag))
+                    return;
+                strokeIsLine = tool is BaseUtilityBuildTool;
+            }
+            else
+            {
+                strokeIsLine = drag != null && DragMode != null &&
+                    string.Equals(Convert.ToString(DragMode.Invoke(drag, null)), "Line", StringComparison.Ordinal);
+            }
             strokeTool = tool;
-            strokeIsLine = drag != null && DragMode != null &&
-                string.Equals(Convert.ToString(DragMode.Invoke(drag, null)), "Line", StringComparison.Ordinal);
             strokeWorld = cluster.activeWorldId;
             AddStrokePoint(point);
         }
@@ -364,21 +380,44 @@ namespace OniTouchControls
             Vector3 world;
             int cell;
             if (!TryWorldPoint(point, out world, out cell))
-                return;
-
-            if (stroke.Count == 0 || stroke[stroke.Count - 1].Cell != cell)
             {
-                var sample = new StrokePoint(point, world, cell);
-                if (stroke.Count < 2048) stroke.Add(sample);
-                else stroke[stroke.Count - 1] = sample;
+                ClearTouchBuildPlan();
+                return;
             }
+
+            if (buildPlan != null)
+            {
+                AddTouchBuildPoint(raw, new StrokePoint(point, world, cell));
+                return;
+            }
+
+            AddStrokeSample(new StrokePoint(point, world, cell));
+            ShowStrokePreview(point, cell);
+        }
+
+        private bool AddStrokeSample(StrokePoint sample)
+        {
+            if (stroke.Count != 0 && stroke[stroke.Count - 1].Cell == sample.Cell)
+                return false;
+            if (stroke.Count < 2048) stroke.Add(sample);
+            else stroke[stroke.Count - 1] = sample;
+            return true;
+        }
+
+        private void ShowStrokePreview(TouchPoint point, int cell)
+        {
+            ShowStrokeAim(point, cell);
+            var preview = hud as ITouchAreaPreview;
+            if (preview != null)
+                preview.SetToolPreview(stroke[0].Screen, point, strokeIsLine);
+        }
+
+        private void ShowStrokeAim(TouchPoint point, int cell)
+        {
             var start = stroke[0].Cell;
             int width = Math.Abs(Grid.CellColumn(cell) - Grid.CellColumn(start)) + 1;
             int height = Math.Abs(Grid.CellRow(cell) - Grid.CellRow(start)) + 1;
             hud.SetAim(point, width == 1 && height == 1 ? "1 格" : width + " × " + height);
-            var preview = hud as ITouchAreaPreview;
-            if (preview != null)
-                preview.SetToolPreview(stroke[0].Screen, point, strokeIsLine);
         }
 
         private void FinishStroke(TouchPoint raw)
@@ -404,45 +443,103 @@ namespace OniTouchControls
                 return;
             }
 
-            var first = stroke[0];
+            if (buildPlan != null)
+            {
+                buildPlan.ReleasePoint = raw;
+                buildPlan.Ready = true;
+                return;
+            }
+
+            // Brush-mode native tools can commit on mouse-down or move.
+            // Replay their stroke only after a valid finger release.
+            ReplayStroke(player, tool, drag, drag != null);
+        }
+
+        private void ReplayStroke(PlayerController player, InterfaceTool tool, DragTool drag, bool useSamples)
+        {
             var last = stroke[stroke.Count - 1];
+            var first = useSamples ? stroke[0] : last;
+            var plan = buildPlan;
+            bool pressed = false;
+            bool released = false;
             try
             {
-                // Brush-mode native tools can commit on mouse-down or move.
-                // Replay their stroke only after a valid finger release.
-                using (var cursor = new CursorScope(drag == null ? last.Screen : first.Screen))
+                using (var cursor = new CursorScope(first.Screen))
                 {
-                    tool.OnLeftClickDown(drag == null ? last.World : first.World);
-                    for (int i = 1; drag != null && i < stroke.Count && tool != null && player.ActiveTool == tool; ++i)
+                    // Some stock placements (including logic gates) consult the ghost at mouse-down.
+                    if (plan != null)
+                    {
+                        tool.OnMouseMove(first.World);
+                        if (!CanReplayStroke(player, tool, plan))
+                            return;
+                    }
+                    pressed = true;
+                    tool.OnLeftClickDown(first.World);
+                    for (int i = 1; useSamples && i < stroke.Count && CanReplayStroke(player, tool, plan); ++i)
                     {
                         cursor.Set(stroke[i].Screen);
                         tool.OnMouseMove(stroke[i].World);
                     }
-                    if (tool != null && player.ActiveTool == tool)
+                    if (CanReplayStroke(player, tool, plan))
                     {
                         cursor.Set(last.Screen);
-                        tool.OnLeftClickUp(last.World);
+                        // The native brush interpolator stops before the endpoint of a fractional cell step.
+                        if (plan != null && useSamples && stroke.Count > 1)
+                            tool.OnMouseMove(last.World);
+                        if (CanReplayStroke(player, tool, plan))
+                        {
+                            tool.OnLeftClickUp(last.World);
+                            released = drag == null || !drag.Dragging;
+                        }
                     }
                 }
             }
             finally
             {
-                if (drag != null && drag.Dragging)
-                    drag.CancelDragging();
-                ClearStroke();
+                try
+                {
+                    try
+                    {
+                        if (plan != null && pressed && !released && player.ActiveTool == tool && tool is BaseUtilityBuildTool utility)
+                            CancelUtilityBuildReplay(utility);
+                    }
+                    finally
+                    {
+                        if (drag != null && drag.Dragging)
+                            drag.CancelDragging();
+                    }
+                }
+                finally
+                {
+                    ClearStroke();
+                }
             }
+        }
+
+        private bool CanReplayStroke(PlayerController player, InterfaceTool tool, TouchBuildPlan plan)
+        {
+            return tool != null && player.ActiveTool == tool && (plan == null ||
+                (ReferenceEquals(plan, buildPlan) && IsTouchBuildSelectionCurrent()));
         }
 
         private void ClearStroke()
         {
-            if (strokeTool == null && stroke.Count == 0)
+            if (strokeTool == null && stroke.Count == 0 && buildPlan == null)
                 return;
+            var buildTool = buildPlan == null ? null : strokeTool as DragTool;
+            var buildWorld = buildPlan?.World;
+            if (buildPlan != null)
+                ReleaseBuildFocus();
+            buildPlan = null;
             strokeTool = null;
             stroke.Clear();
+            buildRoute.Clear();
             hud.SetAim(null, null);
             var preview = hud as ITouchAreaPreview;
             if (preview != null)
                 preview.SetToolPreview(null, null, false);
+            if (buildTool != null)
+                RestoreNativeBuildPreview(buildTool, buildWorld);
         }
 
         private TouchPoint PrecisionPoint(TouchPoint point)
