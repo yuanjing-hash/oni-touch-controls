@@ -21,6 +21,7 @@ namespace OniTouchControls
         private int strokeWorld;
 
         internal string LastTapDiagnostic { get; private set; }
+        internal System.Action<TouchPoint> OnMapTap { get; set; }
 
         private static readonly System.Reflection.MethodInfo DragMode =
             typeof(DragTool).GetMethod("GetMode", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
@@ -91,6 +92,7 @@ namespace OniTouchControls
 
             string before = report ? DescribeSelection(select.selected) : null;
             var hit = TouchWorldSelection.Tap(select, point, position, cell);
+            OnMapTap?.Invoke(point);
             if (report)
                 LastTapDiagnostic = "Tap Browse #" + cell + " | before " + before +
                     " | hit " + DescribeSelection(hit) + " | selected " + DescribeSelection(select.selected);

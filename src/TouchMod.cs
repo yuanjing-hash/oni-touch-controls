@@ -29,7 +29,16 @@ namespace OniTouchControls
             UnityEngine.Object.DontDestroyOnLoad(host);
             try
             {
-                host.AddComponent<TouchRuntime>().Initialize();
+                bool hoverAvailable = false;
+                try
+                {
+                    hoverAvailable = TouchHoverCard.Install(harmony);
+                }
+                catch (Exception error)
+                {
+                    UnityEngine.Debug.LogWarning("[ONI Touch Controls] Could not enable touch hover cards: " + error.Message);
+                }
+                host.AddComponent<TouchRuntime>().Initialize(hoverAvailable);
             }
             catch (Exception error)
             {
@@ -54,19 +63,25 @@ namespace OniTouchControls
         private bool focused = true;
         private bool attachedLogged;
         private bool shownInGame;
+        private bool hoverAvailable;
+        private double newestTouchDown = double.NegativeInfinity;
+        private bool hasTouchHover;
         private bool diagnosticsFeed;
         private TouchContact? diagnosticContact;
         private Vector3 diagnosticMousePosition;
         private string diagnosticGesture;
 
-        internal void Initialize()
+        internal void Initialize(bool enableHover)
         {
             preferences = new TouchPreferences(Util.RootFolder());
             settings = preferences.Load();
             hud = new TouchHud(settings, RunCommand, SettingsChanged);
             game = new GameTouchActions(settings, hud);
             recognizer = new TouchGestureRecognizer(settings, game);
-            feed = recognizer.Feed;
+            hoverAvailable = enableHover;
+            if (hoverAvailable)
+                game.OnMapTap = TrackTouchHover;
+            feed = hoverAvailable ? (System.Action<TouchContact>)CaptureAndFeed : recognizer.Feed;
             ConfigureDiagnosticFeed();
             shownInGame = false;
             hud.SetInGame(false);
@@ -122,12 +137,16 @@ namespace OniTouchControls
                     source = new WindowsTouchSource(MoonoPointerPosition.IsAvailable
                         ? (System.Action<Vector2>)MoonoPointerPosition.Set : null);
                     source.TrackMouseButtons = diagnosticsFeed;
+                    source.TrackMouseActivity = hoverAvailable;
+                    if (hoverAvailable)
+                        source.MouseActivity = ClearTouchHover;
                 }
 
                 if (!source.IsAttached && attachedLogged)
                 {
                     recognizer.Reset();
                     ClearDiagnosticContact();
+                    ClearTouchHover();
                     attachedLogged = false;
                 }
 
@@ -175,7 +194,7 @@ namespace OniTouchControls
             }
             else
             {
-                feed = recognizer.Feed;
+                feed = hoverAvailable ? (System.Action<TouchContact>)CaptureAndFeed : recognizer.Feed;
                 recognizer.TraceGesture = null;
             }
             ClearDiagnosticContact();
@@ -183,6 +202,13 @@ namespace OniTouchControls
 
         private void CaptureAndFeed(TouchContact contact)
         {
+            if (hoverAvailable)
+            {
+                if (contact.Phase == ContactPhase.Down)
+                    newestTouchDown = contact.Seconds;
+                if (contact.Phase == ContactPhase.Down || contact.Phase == ContactPhase.Cancel || contact.Phase == ContactPhase.CancelAll)
+                    ClearTouchHover();
+            }
             // A settings tap can change the feed while the current queue is still draining.
             if (diagnosticsFeed)
             {
@@ -195,6 +221,28 @@ namespace OniTouchControls
                 }
             }
             recognizer.Feed(contact);
+        }
+
+        private void TrackTouchHover(TouchPoint point)
+        {
+            double tapSeconds = recognizer.LastTapSeconds;
+            if (tapSeconds < newestTouchDown || MouseActivitySince(tapSeconds))
+                return;
+            hasTouchHover = true;
+            TouchHoverCard.Set(point);
+        }
+
+        private bool MouseActivitySince(double seconds)
+        {
+            var mouseActivity = source?.LastMouseActivitySeconds;
+            return mouseActivity.HasValue && mouseActivity.Value >= seconds;
+        }
+
+        private void ClearTouchHover()
+        {
+            if (hasTouchHover)
+                TouchHoverCard.Clear();
+            hasTouchHover = false;
         }
 
         private void CaptureGesture(TouchRoute route, string action)
@@ -266,6 +314,8 @@ namespace OniTouchControls
         private void ResetGesture()
         {
             ClearDiagnosticContact();
+            ClearTouchHover();
+            newestTouchDown = double.NegativeInfinity;
             if (source != null)
                 source.Reset();
             if (recognizer != null)

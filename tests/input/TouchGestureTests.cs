@@ -57,6 +57,8 @@ internal static class TouchGestureTests
         actions.Expect();
         Feed(gestures, 1, ContactPhase.Up, 20, 20, .06);
         actions.Expect("Tap:Browse");
+        if (gestures.LastTapSeconds != .06)
+            throw new Exception("A touch tap must retain its native release time.");
 
         Feed(gestures, 1, ContactPhase.Down, -20, 20, 1);
         Feed(gestures, 1, ContactPhase.Up, -18, 19, 1.1);
@@ -131,12 +133,16 @@ internal static class TouchGestureTests
         Feed(gestures, 1, ContactPhase.Up, 20, 20, 10.2);
         gestures.Tick(10.5);
         actions.Expect("Tap:Browse");
+        if (gestures.LastTapSeconds != 10.2)
+            throw new Exception("A delayed tap must use the touch release time, not the timer time.");
 
         Feed(gestures, 1, ContactPhase.Down, 20, 20, 11);
         Feed(gestures, 1, ContactPhase.Up, 20, 20, 11.05);
         Feed(gestures, 2, ContactPhase.Down, -35, 20, 11.10);
         if (actions.LastHit != TouchRoute.Ui)
             throw new Exception("A delayed world tap must preserve the next UI press snapshot.");
+        if (gestures.LastTapSeconds != 11.05)
+            throw new Exception("A pending world tap must retain its own time when a newer UI touch arrives.");
         Feed(gestures, 2, ContactPhase.Up, -35, 20, 11.15);
         actions.Expect("Tap:Browse", "Tap:Ui");
 
@@ -217,6 +223,15 @@ internal static class TouchGestureTests
             WindowsTouchSource.IsMouseButtonMessage(0x020A) ||
             WindowsTouchSource.IsMouseButtonMessage(0x020E))
             throw new Exception("Only mouse button messages should re-anchor the cached cursor.");
+        if (!WindowsTouchSource.IsMouseTakeoverMessage(0x0201) ||
+            !WindowsTouchSource.IsMouseTakeoverMessage(0x0204) ||
+            !WindowsTouchSource.IsMouseTakeoverMessage(0x020B) ||
+            !WindowsTouchSource.IsMouseTakeoverMessage(0x020A) ||
+            !WindowsTouchSource.IsMouseTakeoverMessage(0x020E) ||
+            WindowsTouchSource.IsMouseTakeoverMessage(0x0202) ||
+            WindowsTouchSource.IsMouseTakeoverMessage(0x020C) ||
+            WindowsTouchSource.IsMouseTakeoverMessage(0x0200))
+            throw new Exception("Only button presses and wheels take over without a changed mouse coordinate.");
         VerifyMouseProjection();
         var host = typeof(WindowsTouchSource);
         if (IntPtr.Size != 8 || Marshal.SizeOf(host.GetNestedType("PointerInfo", BindingFlags.NonPublic)) != 96 ||

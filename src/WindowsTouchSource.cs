@@ -24,14 +24,17 @@ namespace OniTouchControls
         private const uint WmKillFocus = 0x0008;
         private const uint WmCancelMode = 0x001F;
         private const uint WmActivateApp = 0x001C;
-        private const uint WmMouseFirst = 0x0200;
-        private const uint WmMouseLast = 0x020E;
+        private const uint WmMouseMove = 0x0200;
         private const uint WmLeftButtonDown = 0x0201;
+        private const uint WmLeftButtonDoubleClick = 0x0203;
         private const uint WmRightButtonDown = 0x0204;
+        private const uint WmRightButtonDoubleClick = 0x0206;
         private const uint WmMiddleButtonDown = 0x0207;
         private const uint WmMiddleButtonDoubleClick = 0x0209;
+        private const uint WmMouseWheel = 0x020A;
         private const uint WmExtraButtonDown = 0x020B;
         private const uint WmExtraButtonDoubleClick = 0x020D;
+        private const uint WmMouseHorizontalWheel = 0x020E;
         private const uint PointerTypeTouch = 2;
         private const uint InputDeviceTouch = 4;
         private const uint PointerCanceled = 0x00008000;
@@ -61,6 +64,10 @@ namespace OniTouchControls
         private bool canReadInputMessageSource = true;
         private bool trackMouseButtons;
         private uint mouseDownSequence;
+        private bool trackMouseActivity;
+        private bool awaitingMouseTakeover;
+        private bool hasMouseClientPosition;
+        private uint mouseClientPosition;
         private volatile bool disposed;
         private Transport transport;
         private double lastContact;
@@ -92,6 +99,21 @@ namespace OniTouchControls
         }
 
         internal MouseDownSample? LastMouseDown { get; private set; }
+
+        internal bool TrackMouseActivity
+        {
+            get { return trackMouseActivity; }
+            set
+            {
+                if (trackMouseActivity == value) return;
+                trackMouseActivity = value;
+                if (value && IsAttached) SeedMouseClientPosition(hwnd);
+                else ClearMouseActivity();
+            }
+        }
+
+        internal double? LastMouseActivitySeconds { get; private set; }
+        internal System.Action MouseActivity { get; set; }
 
         public bool TryAttach()
         {
@@ -126,6 +148,7 @@ namespace OniTouchControls
 
                 uint flags;
                 if (!IsTouchWindow(hwnd, out flags)) ownsLegacyRegistration = RegisterTouchWindow(hwnd, 0);
+                if (trackMouseActivity) SeedMouseClientPosition(hwnd);
                 status = "Game window attached; waiting for touch";
                 return true;
             }
@@ -200,9 +223,10 @@ namespace OniTouchControls
                 {
                     return IntPtr.Zero;
                 }
-                else if (message >= WmMouseFirst && message <= WmMouseLast)
+                else if (message >= WmMouseMove && message <= WmMouseHorizontalWheel)
                 {
                     if (IsTouchMouseMessage(message)) return IntPtr.Zero;
+                    if (trackMouseActivity) ObserveMouseActivity(message, lParam);
                     if (trackMouseButtons && message == WmLeftButtonDown)
                     {
                         Point point = UnpackMessagePoint(lParam);
@@ -227,19 +251,58 @@ namespace OniTouchControls
         private bool IsTouchMouseMessage(uint message)
         {
             uint extraInfo = unchecked((uint)GetMessageExtraInfo().ToInt64());
-            if (IsTouchPromotedMouse(extraInfo)) return true;
-            if (!canReadInputMessageSource || !IsMouseButtonMessage(message)) return false;
+            return IsTouchPromotedMouse(extraInfo) || (IsMouseButtonMessage(message) && IsTouchMessageFromDevice());
+        }
 
+        private bool IsTouchMessageFromDevice()
+        {
+            if (!canReadInputMessageSource) return false;
             try
             {
                 InputMessageSource source;
-                return GetCurrentInputMessageSource(out source) && IsTouchPromotedMouse(extraInfo, source.DeviceType);
+                return GetCurrentInputMessageSource(out source) && source.DeviceType == InputDeviceTouch;
             }
             catch (EntryPointNotFoundException)
             {
                 canReadInputMessageSource = false;
                 return false;
             }
+        }
+
+        private void ObserveMouseActivity(uint message, IntPtr lParam)
+        {
+            bool move = message == WmMouseMove;
+            bool button = IsMouseButtonMessage(message);
+            if (move || button)
+            {
+                uint position = unchecked((uint)lParam.ToInt64());
+                if (move && ((hasMouseClientPosition && position == mouseClientPosition) ||
+                    (awaitingMouseTakeover && IsTouchMessageFromDevice()))) return;
+                mouseClientPosition = position;
+                hasMouseClientPosition = true;
+            }
+
+            if (!awaitingMouseTakeover || (!move && !IsMouseTakeoverMessage(message))) return;
+            // Wheel messages retain their usual forwarding even if their source was touch.
+            if (!move && !button && IsTouchMessageFromDevice()) return;
+            LastMouseActivitySeconds = Now;
+            awaitingMouseTakeover = false;
+            if (MouseActivity != null) MouseActivity();
+        }
+
+        private void SeedMouseClientPosition(IntPtr target)
+        {
+            Point point;
+            if (!GetCursorPos(out point) || !ScreenToClient(target, ref point)) return;
+            mouseClientPosition = unchecked((uint)(ushort)point.X | (uint)(ushort)point.Y << 16);
+            hasMouseClientPosition = true;
+        }
+
+        private void ClearMouseActivity()
+        {
+            awaitingMouseTakeover = false;
+            hasMouseClientPosition = false;
+            LastMouseActivitySeconds = null;
         }
 
         internal static bool IsTouchPromotedMouse(uint extraInfo, uint deviceType = 0)
@@ -252,6 +315,15 @@ namespace OniTouchControls
         {
             return (message >= WmLeftButtonDown && message <= WmMiddleButtonDoubleClick) ||
                 (message >= WmExtraButtonDown && message <= WmExtraButtonDoubleClick);
+        }
+
+        internal static bool IsMouseTakeoverMessage(uint message)
+        {
+            return message == WmLeftButtonDown || message == WmLeftButtonDoubleClick ||
+                message == WmRightButtonDown || message == WmRightButtonDoubleClick ||
+                message == WmMiddleButtonDown || message == WmMiddleButtonDoubleClick ||
+                message == WmExtraButtonDown || message == WmExtraButtonDoubleClick ||
+                message == WmMouseWheel || message == WmMouseHorizontalWheel;
         }
 
         private void UpdateMousePosition(IntPtr target, IntPtr lParam)
@@ -397,6 +469,7 @@ namespace OniTouchControls
             if (phase == ContactPhase.Up) active.Remove(id);
             else active[id] = point;
             status = kind == Transport.Pointer ? "Receiving Windows Pointer touch" : "Receiving Windows Touch messages";
+            if (trackMouseActivity) awaitingMouseTakeover = true;
             Enqueue(new TouchContact(id, point, phase, now));
         }
 
@@ -445,6 +518,7 @@ namespace OniTouchControls
             hwnd = IntPtr.Zero;
             windowThread = 0;
             transport = Transport.None;
+            ClearMouseActivity();
             Reset();
             status = "Waiting for game window";
         }
@@ -557,6 +631,7 @@ namespace OniTouchControls
         [DllImport("user32.dll")] private static extern bool GetCurrentInputMessageSource(out InputMessageSource source);
         [DllImport("user32.dll")] private static extern IntPtr GetActiveWindow();
         [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
         [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);

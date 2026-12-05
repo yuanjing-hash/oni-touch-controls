@@ -25,6 +25,8 @@ To separate a retained selection from a new selection at the mouse cursor, click
 
 Repeat with clearly different objects and with space containing a gas or liquid. For a selected cell proxy, check that its actual object cell matches the touched world cell. Check that the selected cell remains in the details panel after moving the mouse and that a second tap on the same cell works. Include a solid building, overlapping targets reached by long press, and an overlay with different cell eligibility.
 
+With Better Info Cards enabled, leave the mouse over A and tap B. Check the hover card for the world data at B and for placement near B, then move the mouse to C without clicking and check that the card moves to C. The selected object or cell should remain at B until a new explicit selection. Repeat with the mouse over ordinary UI chrome, a pane that blocks world interaction, and touch panning. Check both stock and Better Info Cards renderers when available.
+
 The recorded offline build and fixture results do not establish hardware or remote-session acceptance.
 
 ## HUD performance comparison

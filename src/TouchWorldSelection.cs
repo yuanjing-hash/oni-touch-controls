@@ -60,14 +60,20 @@ namespace OniTouchControls
         {
             using (new WorldQueryScope(tool, point))
             {
-                using (new SpatialHoverScope(tool))
-                    tool.GetSelectablesUnderCursor(targets);
-                for (int i = targets.Count - 1; i >= 0; --i)
-                    if (!MatchesProxyCell(tool, targets[i], cell))
-                        targets.RemoveAt(i);
+                CollectHoverTargets(tool, cell, targets);
                 if (snapshot != null)
                     snapshot();
             }
+        }
+
+        internal static void CollectHoverTargets(SelectTool tool, int cell, List<KSelectable> targets)
+        {
+            using (new SpatialHoverScope(tool))
+                tool.GetSelectablesUnderCursor(targets);
+            // The stock card draws elements from Grid[cell]. An old hover proxy at another cell is irrelevant.
+            for (int i = targets.Count - 1; i >= 0; --i)
+                if (!MatchesProxyCell(tool, targets[i], cell))
+                    targets.RemoveAt(i);
         }
 
         internal static void SelectChoice(SelectTool tool, KSelectable target, TouchPoint point, int cell)

@@ -28,7 +28,9 @@ namespace OniTouchControls
         private bool alternateCandidate;
         private TouchPoint pendingPoint;
         private double pendingUntil;
+        private double pendingTapSeconds;
         internal Action<TouchRoute, string> TraceGesture { get; set; }
+        internal double LastTapSeconds { get; private set; }
 
         public TouchGestureRecognizer(TouchSettings settings, ITouchActions actions)
         {
@@ -233,11 +235,13 @@ namespace OniTouchControls
                 ReportGesture(route, "TapPending");
                 pendingTap = true;
                 pendingPoint = contact.Point;
+                pendingTapSeconds = contact.Seconds;
                 pendingUntil = contact.Seconds + .26;
             }
             else
             {
                 ReportGesture(route, "Tap");
+                LastTapSeconds = contact.Seconds;
                 actions.Tap(route, contact.Point);
             }
             alternateCandidate = false;
@@ -248,6 +252,7 @@ namespace OniTouchControls
             pendingTap = false;
             // Tap validates the current world surface. A fresh HitTest would replace a UI press already captured for the next contact.
             ReportGesture(TouchRoute.Browse, "DelayedTap");
+            LastTapSeconds = pendingTapSeconds;
             actions.Tap(TouchRoute.Browse, pendingPoint);
         }
 

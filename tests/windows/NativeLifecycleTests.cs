@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using OniTouchControls;
 
@@ -26,12 +27,26 @@ internal static class NativeLifecycleTests
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsTouchWindow(IntPtr window, out uint flags);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr keyState, IntPtr position);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point
+    {
+        internal int X;
+        internal int Y;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ClientToScreen(IntPtr window, ref Point point);
+
     [STAThread]
     private static void Main()
     {
         TestWindow(false);
         TestWindow(true);
-        Console.WriteLine("PASS offscreen Win32 subclass, registration restoration, duplicate guard, and window teardown");
+        Console.WriteLine("PASS offscreen Win32 subclass, registration restoration, duplicate guard, mouse takeover, and window teardown");
     }
 
     private static void TestWindow(bool alreadyRegistered)
@@ -66,6 +81,7 @@ internal static class NativeLifecycleTests
 
                 if (!replacement.TryAttach() || !replacement.IsAttached)
                     throw new InvalidOperationException("The replacement source could not attach: " + replacement.Status);
+                VerifyMouseTakeover(replacement, window);
                 if (!DestroyWindow(window))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not destroy the test window");
                 window = IntPtr.Zero;
@@ -78,5 +94,40 @@ internal static class NativeLifecycleTests
             if (window != IntPtr.Zero)
                 DestroyWindow(window);
         }
+    }
+
+    private static void VerifyMouseTakeover(WindowsTouchSource source, IntPtr window)
+    {
+        const uint mouseMove = 0x0200;
+        var startMouse = new IntPtr(10 | 12 << 16);
+        source.TrackMouseActivity = true;
+        SendMessage(window, mouseMove, IntPtr.Zero, startMouse);
+
+        // Feed an accepted contact to this isolated window without moving the system cursor.
+        var clientPoint = new Point { X = 10, Y = 12 };
+        if (!ClientToScreen(window, ref clientPoint))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not project the isolated contact.");
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        var apply = typeof(WindowsTouchSource).GetMethod("ApplyContact", hidden);
+        var types = apply.GetParameters();
+        var screenPoint = Activator.CreateInstance(types[4].ParameterType,
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
+            new object[] { clientPoint.X, clientPoint.Y }, null);
+        var transport = Enum.Parse(types[1].ParameterType, "Pointer");
+        apply.Invoke(source, new[] { (object)window, transport, 7, ContactPhase.Down, screenPoint });
+        if (source.ActiveCount != 1)
+            throw new InvalidOperationException("The isolated source did not accept the test contact.");
+
+        int takeovers = 0;
+        source.MouseActivity = delegate { takeovers++; };
+        SendMessage(window, mouseMove, IntPtr.Zero, startMouse);
+        if (takeovers != 0 || source.LastMouseActivitySeconds.HasValue)
+            throw new InvalidOperationException("A repeated client position should not take hover ownership.");
+        SendMessage(window, mouseMove, IntPtr.Zero, new IntPtr(16 | 17 << 16));
+        if (takeovers != 1 || !source.LastMouseActivitySeconds.HasValue)
+            throw new InvalidOperationException("A changed client position must report takeover synchronously.");
+        SendMessage(window, mouseMove, IntPtr.Zero, new IntPtr(18 | 19 << 16));
+        if (takeovers != 1)
+            throw new InvalidOperationException("Later mouse moves should not restart the same takeover.");
     }
 }
