@@ -140,6 +140,8 @@ internal static class TouchGestureTests
         Feed(gestures, 2, ContactPhase.Up, -35, 20, 11.15);
         actions.Expect("Tap:Browse", "Tap:Ui");
 
+        VerifyGestureTrace();
+        VerifyDiagnosticRoutes();
         VerifyNativeBoundary();
         Console.WriteLine("PASS touch gestures, cancellation, UI ownership, mouse source and button coordinates, and Win64 contact ABI.");
     }
@@ -147,6 +149,56 @@ internal static class TouchGestureTests
     private static void Feed(TouchGestureRecognizer gestures, int id, ContactPhase phase, float x, float y, double time)
     {
         gestures.Feed(new TouchContact(id, new TouchPoint(x, y), phase, time));
+    }
+
+    private static void VerifyDiagnosticRoutes()
+    {
+        var actions = new Recorder();
+        var settings = new TouchSettings();
+        var gestures = new TouchGestureRecognizer(settings, actions);
+        var trace = new List<string>();
+        gestures.TraceGesture = (route, action) => trace.Add(route + "/" + action);
+
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 0);
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, .06);
+        actions.Expect("Tap:Browse");
+
+        actions.WorldRoute = TouchRoute.Ignore;
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 1);
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, 1.06);
+        actions.Expect();
+        if (!trace.SequenceEqual(new[] { "Browse/Down", "Browse/Tap", "Ignore/Down", "Ignore/WaitForRelease" }))
+            throw new Exception("Diagnostics must distinguish applied taps from ignored gestures.");
+
+        gestures.TraceGesture = null;
+        actions.WorldRoute = TouchRoute.Browse;
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 2);
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, 2.06);
+        actions.Expect("Tap:Browse");
+        if (trace.Count != 4)
+            throw new Exception("Normal gestures must continue when diagnostics are disabled.");
+    }
+
+    private static void VerifyGestureTrace()
+    {
+        var actions = new Recorder();
+        var gestures = new TouchGestureRecognizer(new TouchSettings(), actions);
+        var trace = new List<string>();
+        gestures.TraceGesture = (route, action) => trace.Add(route + ":" + action);
+
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 0);
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, .06);
+        actions.Expect("Tap:Browse");
+        if (trace.First() != "Browse:Down" || trace.Last() != "Browse:Tap")
+            throw new Exception("A world touch must report its initial route and dispatched tap.");
+
+        trace.Clear();
+        actions.WorldRoute = TouchRoute.Ignore;
+        Feed(gestures, 1, ContactPhase.Down, 20, 20, 1);
+        Feed(gestures, 1, ContactPhase.Up, 20, 20, 1.06);
+        actions.Expect();
+        if (!trace.SequenceEqual(new[] { "Ignore:Down", "Ignore:WaitForRelease" }))
+            throw new Exception("An ignored release must remain distinguishable from a dispatched tap.");
     }
 
     private static void VerifyNativeBoundary()

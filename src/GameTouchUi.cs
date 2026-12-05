@@ -17,16 +17,28 @@ namespace OniTouchControls
         private const int TouchUiPointerId = -21900;
         private static readonly FieldInfo ScreenStack = typeof(KScreenManager).GetField("screenStack", InstanceFields);
 
+        internal string LastSurfaceDiagnostic { get; set; }
+
         private TouchRoute SurfaceAt(TouchPoint point, bool captureUi = false)
         {
             if (captureUi && uiDragEvent == null)
                 hasUiStartHit = false;
             if (point.X < 0f || point.Y < 0f || point.X >= Screen.width || point.Y >= Screen.height)
+            {
+                if (captureUi && settings.Diagnostics)
+                    LastSurfaceDiagnostic = "Outside viewport";
                 return TouchRoute.Ignore;
+            }
             RaycastResult hit;
             bool foundUi = TryHitUi(point, out hit);
             var hitObject = foundUi ? hit.gameObject : null;
             var modal = CurrentModal();
+            if (captureUi && settings.Diagnostics)
+            {
+                LastSurfaceDiagnostic = hitObject != null ? hitObject.name : "Map";
+                if (modal != null)
+                    LastSurfaceDiagnostic += " / Modal " + modal.GetType().Name;
+            }
             if (modal != null && foundUi && !hitObject.transform.IsChildOf(modal.transform))
             {
                 hit = default(RaycastResult);

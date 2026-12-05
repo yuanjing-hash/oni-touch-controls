@@ -16,7 +16,7 @@ namespace OniTouchControls
         private static readonly Func<KSelectable, bool> IsSelectable = item => item.IsSelectable;
         private static bool fallbackReported;
 
-        internal static void Tap(SelectTool tool, TouchPoint point, Vector3 position, int cell)
+        internal static KSelectable Tap(SelectTool tool, TouchPoint point, Vector3 position, int cell)
         {
             using (new CursorScope(point))
             {
@@ -29,7 +29,7 @@ namespace OniTouchControls
                     }
                     using (new SpatialHoverScope(tool))
                         tool.OnLeftClickDown(position);
-                    return;
+                    return null;
                 }
 
                 KSelectable target;
@@ -43,6 +43,7 @@ namespace OniTouchControls
                     DevToolSimDebug.Instance.SetCell(cell);
                 if (DevToolNavGrid.Instance != null)
                     DevToolNavGrid.Instance.SetCell(cell);
+                return target;
             }
         }
 

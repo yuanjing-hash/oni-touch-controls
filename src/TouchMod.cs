@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using HarmonyLib;
 using UnityEngine;
 
@@ -56,6 +57,7 @@ namespace OniTouchControls
         private bool diagnosticsFeed;
         private TouchContact? diagnosticContact;
         private Vector3 diagnosticMousePosition;
+        private string diagnosticGesture;
 
         internal void Initialize()
         {
@@ -102,7 +104,8 @@ namespace OniTouchControls
                 if (settings.Diagnostics)
                 {
                     string status = source != null && focused ? source.Status : null;
-                    hud.SetInputDiagnostics(status, source?.ActiveCount ?? 0, diagnosticContact, diagnosticMousePosition);
+                    hud.SetInputDiagnostics(status, source?.ActiveCount ?? 0, diagnosticContact, diagnosticMousePosition,
+                        diagnosticGesture, game.LastTapDiagnostic, CurrentSelection(), LatestMouseDown());
                 }
             }
 
@@ -115,8 +118,11 @@ namespace OniTouchControls
             try
             {
                 if (source == null)
+                {
                     source = new WindowsTouchSource(MoonoPointerPosition.IsAvailable
                         ? (System.Action<Vector2>)MoonoPointerPosition.Set : null);
+                    source.TrackMouseButtons = diagnosticsFeed;
+                }
 
                 if (!source.IsAttached && attachedLogged)
                 {
@@ -160,10 +166,18 @@ namespace OniTouchControls
             if (diagnosticsFeed == settings.Diagnostics)
                 return;
             diagnosticsFeed = settings.Diagnostics;
+            if (source != null)
+                source.TrackMouseButtons = diagnosticsFeed;
             if (diagnosticsFeed)
+            {
                 feed = CaptureAndFeed;
+                recognizer.TraceGesture = CaptureGesture;
+            }
             else
+            {
                 feed = recognizer.Feed;
+                recognizer.TraceGesture = null;
+            }
             ClearDiagnosticContact();
         }
 
@@ -183,10 +197,42 @@ namespace OniTouchControls
             recognizer.Feed(contact);
         }
 
+        private void CaptureGesture(TouchRoute route, string action)
+        {
+            if (action == "Down")
+                game.ClearTapDiagnostic();
+            diagnosticGesture = $"{route}/{action} · {game.LastSurfaceDiagnostic}";
+        }
+
+        private static string CurrentSelection()
+        {
+            var tool = SelectTool.Instance;
+            return GameTouchActions.DescribeSelection(tool == null ? null : tool.selected);
+        }
+
+        private string LatestMouseDown()
+        {
+            var latest = source?.LastMouseDown;
+            if (!latest.HasValue)
+                return null;
+            var mouse = latest.Value;
+            string value = FormattableString.Invariant($"#{mouse.Sequence} ({mouse.ClientX}, {mouse.ClientY})");
+            if (diagnosticContact.HasValue)
+            {
+                double delta = (mouse.Seconds - diagnosticContact.Value.Seconds) * 1000d;
+                value += " · " + delta.ToString("+0;-0;0", CultureInfo.InvariantCulture) + " ms";
+            }
+            return value;
+        }
+
         private void ClearDiagnosticContact()
         {
             diagnosticContact = null;
             diagnosticMousePosition = default(Vector3);
+            diagnosticGesture = null;
+            game?.ClearTapDiagnostic();
+            if (game != null)
+                game.LastSurfaceDiagnostic = null;
             nextStatus = 0d;
         }
 

@@ -28,6 +28,7 @@ namespace OniTouchControls
         private bool alternateCandidate;
         private TouchPoint pendingPoint;
         private double pendingUntil;
+        internal Action<TouchRoute, string> TraceGesture { get; set; }
 
         public TouchGestureRecognizer(TouchSettings settings, ITouchActions actions)
         {
@@ -52,7 +53,11 @@ namespace OniTouchControls
                 case ContactPhase.Move: OnMove(contact); break;
                 case ContactPhase.Up: OnUp(contact); break;
                 case ContactPhase.Cancel:
-                    if (contacts.Remove(contact.Id)) AbortUntilReleased();
+                    if (contacts.Remove(contact.Id))
+                    {
+                        ReportGesture(route, "Cancel");
+                        AbortUntilReleased();
+                    }
                     break;
             }
         }
@@ -72,6 +77,7 @@ namespace OniTouchControls
                 pendingTap = false;
                 alternateCandidate = false;
                 state = State.LongPress;
+                ReportGesture(route, "LongPress");
                 actions.LongPress(route, point);
             }
         }
@@ -128,6 +134,7 @@ namespace OniTouchControls
             start = contact.Point;
             startTime = contact.Seconds;
             route = actions.HitTest(start);
+            ReportGesture(route, "Down");
             if (route == TouchRoute.Ignore)
             {
                 pendingTap = false;
@@ -189,10 +196,20 @@ namespace OniTouchControls
 
             var finished = state;
             state = State.Idle;
-            if (finished == State.Dragging) actions.DragEnd(route, contact.Point);
-            if (finished == State.Candidate) FinishTap(contact);
-            if (finished == State.WaitForRelease && pairTapPending && contact.Seconds - pairStartTime <= .28)
+            if (finished == State.Dragging)
+            {
+                ReportGesture(route, "DragEnd");
+                actions.DragEnd(route, contact.Point);
+            }
+            else if (finished == State.Candidate)
+                FinishTap(contact);
+            else if (finished == State.WaitForRelease && pairTapPending && contact.Seconds - pairStartTime <= .28)
+            {
+                ReportGesture(route, "AlternateTap");
                 actions.AlternateTap(route, lastCenter);
+            }
+            else if (TraceGesture != null)
+                TraceGesture(route, finished.ToString());
             pairTapPending = false;
             route = TouchRoute.Ignore;
         }
@@ -202,21 +219,25 @@ namespace OniTouchControls
             if (route == TouchRoute.Browse && contact.Seconds - startTime >= settings.LongPressSeconds)
             {
                 pendingTap = false;
+                ReportGesture(route, "LongPress");
                 actions.LongPress(route, contact.Point);
             }
             else if (alternateCandidate && pendingTap && contact.Seconds - startTime <= .26)
             {
                 pendingTap = false;
+                ReportGesture(route, "AlternateTap");
                 actions.AlternateTap(route, contact.Point);
             }
             else if (route == TouchRoute.Browse && settings.DoubleTapAlternate)
             {
+                ReportGesture(route, "TapPending");
                 pendingTap = true;
                 pendingPoint = contact.Point;
                 pendingUntil = contact.Seconds + .26;
             }
             else
             {
+                ReportGesture(route, "Tap");
                 actions.Tap(route, contact.Point);
             }
             alternateCandidate = false;
@@ -226,6 +247,7 @@ namespace OniTouchControls
         {
             pendingTap = false;
             // Tap validates the current world surface. A fresh HitTest would replace a UI press already captured for the next contact.
+            ReportGesture(TouchRoute.Browse, "DelayedTap");
             actions.Tap(TouchRoute.Browse, pendingPoint);
         }
 
@@ -258,6 +280,13 @@ namespace OniTouchControls
             if (previous == State.Dragging || previous == State.Candidate || previous == State.Pair)
                 actions.Cancel(route);
             route = TouchRoute.Ignore;
+        }
+
+        private void ReportGesture(TouchRoute value, string action)
+        {
+            var trace = TraceGesture;
+            if (trace != null)
+                trace(value, action);
         }
 
         private bool WithinSlop(TouchPoint a, TouchPoint b, float factor)

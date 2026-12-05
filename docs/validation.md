@@ -21,6 +21,8 @@ For mouse and touch handoff, leave the mouse on object A and tap a distinct obje
 
 If the handoff still fails, turn on input diagnostics before repeating the A/B sequence. Record whether the latest contact changes, its position, the displayed mouse position sampled before touch dispatch, and which object is selected. Then try a UI button in a different position. The result distinguishes contact receipt from an incorrect hit or a later mouse event.
 
+To separate a retained selection from a new selection at the mouse cursor, click object A with the mouse, move the mouse to C without clicking, then touch B. The diagnostic build shows the contact, gesture route, world hit and immediate selection, current selection, and latest forwarded left-button press. The left-button location uses window client coordinates and its time is shown relative to the touch sample. A remaining selection of A requires a different investigation from a newly selected C.
+
 The recorded offline build and fixture results do not establish hardware or remote-session acceptance.
 
 ## HUD performance comparison

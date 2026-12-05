@@ -59,6 +59,8 @@ namespace OniTouchControls
         private bool ownsLegacyRegistration;
         private bool attachFailed;
         private bool canReadInputMessageSource = true;
+        private bool trackMouseButtons;
+        private uint mouseDownSequence;
         private volatile bool disposed;
         private Transport transport;
         private double lastContact;
@@ -78,6 +80,18 @@ namespace OniTouchControls
         public int ActiveCount { get { return active.Count; } }
         public string Status { get { return status; } }
         public static double Now { get { return Clock.Elapsed.TotalSeconds; } }
+
+        internal bool TrackMouseButtons
+        {
+            get { return trackMouseButtons; }
+            set
+            {
+                trackMouseButtons = value;
+                if (!value) LastMouseDown = null;
+            }
+        }
+
+        internal MouseDownSample? LastMouseDown { get; private set; }
 
         public bool TryAttach()
         {
@@ -189,6 +203,11 @@ namespace OniTouchControls
                 else if (message >= WmMouseFirst && message <= WmMouseLast)
                 {
                     if (IsTouchMouseMessage(message)) return IntPtr.Zero;
+                    if (trackMouseButtons && message == WmLeftButtonDown)
+                    {
+                        Point point = UnpackMessagePoint(lParam);
+                        LastMouseDown = new MouseDownSample(point.X, point.Y, Now, unchecked(++mouseDownSequence));
+                    }
                     // A real mouse click may take over an active touch edit, with no held synthetic input left behind.
                     if (active.Count != 0 && (message == WmLeftButtonDown || message == WmRightButtonDown ||
                         message == WmMiddleButtonDown)) Reset();
@@ -470,6 +489,21 @@ namespace OniTouchControls
 
         [StructLayout(LayoutKind.Sequential)]
         private struct Rect { public int Left, Top, Right, Bottom; }
+
+        internal struct MouseDownSample
+        {
+            internal readonly int ClientX, ClientY;
+            internal readonly double Seconds;
+            internal readonly uint Sequence;
+
+            internal MouseDownSample(int clientX, int clientY, double seconds, uint sequence)
+            {
+                ClientX = clientX;
+                ClientY = clientY;
+                Seconds = seconds;
+                Sequence = sequence;
+            }
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct Point

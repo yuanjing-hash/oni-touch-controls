@@ -20,6 +20,8 @@ namespace OniTouchControls
         private bool strokeIsLine;
         private int strokeWorld;
 
+        internal string LastTapDiagnostic { get; private set; }
+
         private static readonly System.Reflection.MethodInfo DragMode =
             typeof(DragTool).GetMethod("GetMode", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
@@ -45,6 +47,9 @@ namespace OniTouchControls
 
         public void Tap(TouchRoute route, TouchPoint point)
         {
+            bool report = settings.Diagnostics;
+            if (report)
+                LastTapDiagnostic = "Tap " + route;
             if (IsScreen(route))
             {
                 ClickUi(point, false);
@@ -56,15 +61,56 @@ namespace OniTouchControls
                 FinishStroke(point);
                 return;
             }
-            if (route != TouchRoute.Browse || SurfaceAt(point) != TouchRoute.Browse)
+            if (route != TouchRoute.Browse)
                 return;
+            var surface = SurfaceAt(point);
+            if (surface != TouchRoute.Browse)
+            {
+                if (report)
+                    LastTapDiagnostic = "Tap Browse blocked by " + surface;
+                return;
+            }
 
             var player = PlayerController.Instance;
             var select = SelectTool.Instance;
+            if (player == null || select == null || player.ActiveTool != select)
+            {
+                if (report)
+                    LastTapDiagnostic = "Tap Browse without active SelectTool";
+                return;
+            }
+
             Vector3 position;
             int cell;
-            if (player != null && select != null && player.ActiveTool == select && TryWorldPoint(point, out position, out cell))
-                TouchWorldSelection.Tap(select, point, position, cell);
+            if (!TryWorldPoint(point, out position, out cell))
+            {
+                if (report)
+                    LastTapDiagnostic = "Tap Browse outside the active world";
+                return;
+            }
+
+            string before = report ? DescribeSelection(select.selected) : null;
+            var hit = TouchWorldSelection.Tap(select, point, position, cell);
+            if (report)
+                LastTapDiagnostic = "Tap Browse #" + cell + " | before " + before +
+                    " | hit " + DescribeSelection(hit) + " | selected " + DescribeSelection(select.selected);
+        }
+
+        internal void ClearTapDiagnostic()
+        {
+            LastTapDiagnostic = null;
+        }
+
+        internal static string DescribeSelection(KSelectable target)
+        {
+            if (target == null)
+                return "—";
+            string label = target.GetName();
+            if (string.IsNullOrEmpty(label))
+                label = target.gameObject.name ?? "?";
+            if (label.Length > 14)
+                label = label.Substring(0, 14) + "…";
+            return label.Replace('\r', ' ').Replace('\n', ' ') + "@" + Grid.PosToCell(target.transform.position);
         }
 
         public void LongPress(TouchRoute route, TouchPoint point)

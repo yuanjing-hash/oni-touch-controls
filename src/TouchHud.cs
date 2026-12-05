@@ -18,7 +18,7 @@ namespace OniTouchControls
         private static readonly Color AimColor = new Color32(255, 215, 121, 255);
         private static readonly Vector2 Center = new Vector2(0.5f, 0.5f);
         private static readonly Vector2 TopLeft = new Vector2(0f, 1f);
-        private static readonly Vector2 DiagnosticsSize = new Vector2(450f, 57f);
+        private static readonly Vector2 DiagnosticsSize = new Vector2(595f, 115f);
         private const float RowHeight = 42f;
         private const float DockWidth = 88f;
         private const float LauncherHeight = 36f;
@@ -230,7 +230,8 @@ namespace OniTouchControls
                 settingsChanged?.Invoke();
         }
 
-        internal void SetInputDiagnostics(string sourceStatus, int count, TouchContact? contact, Vector3 mousePosition)
+        internal void SetInputDiagnostics(string sourceStatus, int count, TouchContact? contact, Vector3 mousePosition,
+            string gesture, string tap, string selected, string lastMouseDown)
         {
             string source = sourceStatus ?? L("接收已暂停", "Reception paused");
             string status = source + " | " + L("当前触点 ", "Active contacts ") + count.ToString(CultureInfo.InvariantCulture);
@@ -244,6 +245,12 @@ namespace OniTouchControls
                     PhaseText(latest.Phase), latest.Point.X, latest.Point.Y, mousePosition.x, mousePosition.y);
             }
             status += "\n" + detail;
+            if (gesture != null)
+                status += "\n" + L("手势 ", "Gesture ") + gesture;
+            if (tap != null)
+                status += "\n" + tap;
+            status += "\n" + L("当前选中 ", "Current selection ") + (selected ?? "—")
+                + " · " + L("左键 ", "Left mouse ") + (lastMouseDown ?? "—");
             if (string.Equals(currentStatus, status, StringComparison.Ordinal))
                 return;
             currentStatus = status;
