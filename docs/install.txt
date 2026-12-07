@@ -34,3 +34,11 @@
 - 「左手布局」改变默认摆放侧和施工准星偏移方向。「准星偏移」可调整精确施工时准星离手指的距离。
 - 「输入诊断」会显示接收状态、当前触点数、最近触点的位置和分发前的引擎鼠标坐标。想排查切换时，可以把鼠标停在 A，再用手指点 B，看看收到的触点有没有变化。想查双指捏合时，同时放两根手指，确认触点数能到 2。
 - 如需用键鼠停用或恢复触控，按左 Ctrl + 左 Shift + F8。
+
+English · Local installation
+
+Exit Oxygen Not Included. Merge the archive's mods folder into Documents/Klei/OxygenNotIncluded. Enable ONI Touch Controls in the mod list and restart if prompted. Disable the duplicate Workshop copy or ONI Touch Optimization before enabling this local build.
+
+Tap to select, drag to pan, and pinch to zoom. While placing a building, tap or drag to preview and use Place to confirm. Use Exit Build Mode to return to map selection. Hold the floating launcher to move it and use Settings to change its size.
+
+The tool follows the game's language automatically. Personal preferences are stored at mods/OniTouchControls.json.

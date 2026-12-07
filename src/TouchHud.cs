@@ -62,7 +62,7 @@ namespace OniTouchControls
         private readonly TextMeshProUGUI diagnostics;
         private readonly RectTransform diagnosticsPanel;
         private readonly List<System.Action> refreshSettings = new List<System.Action>();
-        private readonly bool chinese;
+        private readonly TouchText text;
         private RectTransform modal;
         private RectTransform settingsDialog;
         private Vector2 settingsDialogSize;
@@ -81,15 +81,17 @@ namespace OniTouchControls
         private int visibleRouteSegments;
 
         public TouchHud(TouchSettings settings, System.Action<TouchCommand> runGameCommand, System.Action settingsChanged)
+            : this(settings, runGameCommand, settingsChanged, new TouchText(Localization.GetCurrentLanguageCode()))
+        {
+        }
+
+        internal TouchHud(TouchSettings settings, System.Action<TouchCommand> runGameCommand,
+            System.Action settingsChanged, TouchText text)
         {
             this.settings = settings;
             this.runGameCommand = runGameCommand;
             this.settingsChanged = settingsChanged;
-            string language = Localization.GetCurrentLanguageCode();
-            chinese = !string.IsNullOrEmpty(language)
-                ? language.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
-                : Application.systemLanguage == SystemLanguage.Chinese || Application.systemLanguage == SystemLanguage.ChineseSimplified
-                    || Application.systemLanguage == SystemLanguage.ChineseTraditional;
+            this.text = text;
 
             var container = new GameObject("OniTouchControls.Hud", typeof(RectTransform));
             root = container.GetComponent<RectTransform>();
@@ -280,7 +282,7 @@ namespace OniTouchControls
                 detail = string.Format(CultureInfo.InvariantCulture,
                     L("触点 {0} ({1:0}, {2:0}) · 分发前引擎鼠标 ({3:0}, {4:0})",
                         "Touch {0} ({1:0}, {2:0}) · Engine mouse before ({3:0}, {4:0})"),
-                    PhaseText(latest.Phase), latest.Point.X, latest.Point.Y, mousePosition.x, mousePosition.y);
+                    text.Contact(latest.Phase), latest.Point.X, latest.Point.Y, mousePosition.x, mousePosition.y);
             }
             status += "\n" + detail;
             if (gesture != null)
@@ -293,17 +295,6 @@ namespace OniTouchControls
                 return;
             currentStatus = status;
             diagnostics.text = status;
-        }
-
-        private string PhaseText(ContactPhase phase)
-        {
-            switch (phase)
-            {
-                case ContactPhase.Down: return L("按下", "Down");
-                case ContactPhase.Move: return L("移动", "Move");
-                case ContactPhase.Up: return L("抬起", "Up");
-                default: return L("取消", "Cancel");
-            }
         }
 
         public void ShowTargets(IList<TouchTarget> targets, TouchPoint near)
@@ -556,10 +547,10 @@ namespace OniTouchControls
             const int rows = 13;
             RectTransform content = CreateScrollPanel(popup, rows * RowHeight);
             float rowWidth = width - 34f;
-            AddAdjustment(content, 0, rowWidth, L("悬浮控件大小", "Floating controls size"), () => settings.DockScalePercent,
+            AddAdjustment(content, 0, rowWidth, L("悬浮控件大小", "Dock size"), () => settings.DockScalePercent,
                 value => settings.DockScalePercent = value, 5f, TouchSettings.MinimumDockScalePercent,
                 TouchSettings.MaximumDockScalePercent, "0", "%");
-            AddSettingTitle(content, 1, rowWidth, L("悬浮控件位置", "Floating controls position"), 84);
+            AddSettingTitle(content, 1, rowWidth, L("悬浮控件位置", "Dock position"), 84);
             AddButton(content, L("重置", "Reset"), 14, ResetDockPosition, ButtonFill,
                 TopLeft, TopLeft, new Vector2(rowWidth - 70f, -RowHeight), new Vector2(66f, 35f));
             AddToggle(content, 2, rowWidth, L("启用触控", "Touch controls"), () => settings.Enabled, value => settings.Enabled = value);
@@ -568,16 +559,16 @@ namespace OniTouchControls
                 L("已开启", "Enabled"), L("已关闭", "Disabled"));
             AddToggle(content, 5, rowWidth, L("左手布局", "Left-handed layout"), () => settings.LeftHanded, value => settings.LeftHanded = value);
             AddToggle(content, 6, rowWidth, L("输入诊断", "Input diagnostics"), () => settings.Diagnostics, value => settings.Diagnostics = value);
-            AddToggle(content, 7, rowWidth, L("双击执行备用操作", "Double tap for alternate action"), () => settings.DoubleTapAlternate, value => settings.DoubleTapAlternate = value);
-            AddToggle(content, 8, rowWidth, L("双指轻点取消工具", "Two-finger tap cancels tool"), () => settings.TwoFingerTapCancel, value => settings.TwoFingerTapCancel = value);
+            AddToggle(content, 7, rowWidth, L("双击执行备用操作", "Double-tap: alternate action"), () => settings.DoubleTapAlternate, value => settings.DoubleTapAlternate = value);
+            AddToggle(content, 8, rowWidth, L("双指轻点取消工具", "Two-finger tap: cancel tool"), () => settings.TwoFingerTapCancel, value => settings.TwoFingerTapCancel = value);
             AddAdjustment(content, 9, rowWidth, L("拖动阈值", "Drag threshold"), () => settings.DragThreshold,
-                value => settings.DragThreshold = value, 2f, 4f, 36f, "0", " px");
+                value => settings.DragThreshold = value, 2f, 4f, 36f, "0", L(" 像素", " px"));
             AddAdjustment(content, 10, rowWidth, L("长按时长", "Long press"), () => settings.LongPressSeconds,
-                value => settings.LongPressSeconds = value, 0.05f, 0.25f, 1.25f, "0.00", " s");
+                value => settings.LongPressSeconds = value, 0.05f, 0.25f, 1.25f, "0.00", L(" 秒", " s"));
             AddAdjustment(content, 11, rowWidth, L("缩放灵敏度", "Zoom sensitivity"), () => settings.ZoomSensitivity,
                 value => settings.ZoomSensitivity = value, 0.1f, 0.4f, 2.5f, "0.0", "");
             AddAdjustment(content, 12, rowWidth, L("准星偏移", "Aim offset"), () => settings.AimOffset,
-                value => settings.AimOffset = value, 6f, 0f, 110f, "0", " px");
+                value => settings.AimOffset = value, 6f, 0f, 110f, "0", L(" 像素", " px"));
         }
 
         private void ResetDockPosition()
@@ -915,7 +906,7 @@ namespace OniTouchControls
             return local;
         }
 
-        private string L(string zh, string en) { return chinese ? zh : en; }
+        private string L(string zh, string en) { return text.Select(zh, en); }
 
         private static RectTransform CreateRect(Transform parent, string name)
         {

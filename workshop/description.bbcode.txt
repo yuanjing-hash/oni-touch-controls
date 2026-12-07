@@ -1,6 +1,8 @@
 [h1]殖民地触控 | ONI Touch Controls[/h1]
 用手指在《缺氧》里选东西、移动镜头、缩放和施工。支持 Windows 本机触屏，也支持能把标准触摸信号传到游戏窗口的远程控制。
 
+游戏界面会自动跟随语言设置。中文游戏显示中文，其余语言显示英文。
+
 [h2]怎么用[/h2]
 [list]
 [*]单指点一下选中对象，拖动平移镜头。长按重叠位置，可以从列表中挑选目标。
@@ -23,4 +25,21 @@
 [*]需要用键鼠切换触控处理时，按左 Ctrl + 左 Shift + F8。
 [/list]
 
-当前版本 0.1.7。封面为独立制作的宣传插画。
+当前版本 0.1.8。封面为独立制作的宣传插画。
+
+[h1]English · ONI Touch Controls[/h1]
+Play Oxygen Not Included with touch. It supports Windows touchscreens and remote-control software that passes standard touch events to the game window. The interface follows the game's language.
+
+[h2]Gestures and building[/h2]
+[list]
+[*]Tap to select, drag the map to pan, and hold to choose between overlapping objects. Use two fingers to pan or pinch to zoom. The Research and Starmap views also support canvas gestures.
+[*]Choose a building, tap or drag to preview it, then use Place to confirm or Exit Build Mode to return to selection. Rotate is available for buildings that support it. Dragging shows the route for pipes and the selected area for tiles.
+[*]Dig and other work tools confirm on release. Add a second finger to cancel the preview. Turn on Precision Mode for an offset aiming reticle.
+[*]Open the floating toolbar for pause, speed, overlays, and building shortcuts. Hold its launcher to move it. Its position and size are saved. The size range is 60% to 120%, with a 75% default.
+[*]Switch between mouse and touch. Stock hover cards and Better Info Cards follow the latest touch selection until you use the mouse again.
+[/list]
+
+[h2]Installation and compatibility[/h2]
+Enable this entry and follow the in-game restart prompt. Disable any duplicate local copy and ONI Touch Optimization. Better Info Cards is optional. Preferences are stored in the game's Documents folder at mods/OniTouchControls.json.
+
+Windows x64 and game build 766087 or later. Existing hands-on testing covers Spaced Out! on Oni Moono. Touch input diagnostics are off by default. Press Left Ctrl + Left Shift + F8 to toggle touch handling with the keyboard.

@@ -26,7 +26,7 @@ namespace OniTouchControls
             if (point.X < 0f || point.Y < 0f || point.X >= Screen.width || point.Y >= Screen.height)
             {
                 if (captureUi && settings.Diagnostics)
-                    LastSurfaceDiagnostic = "Outside viewport";
+                    LastSurfaceDiagnostic = text.Select("视口外", "Outside viewport");
                 return TouchRoute.Ignore;
             }
             RaycastResult hit;
@@ -35,9 +35,9 @@ namespace OniTouchControls
             var modal = CurrentModal();
             if (captureUi && settings.Diagnostics)
             {
-                LastSurfaceDiagnostic = hitObject != null ? hitObject.name : "Map";
+                LastSurfaceDiagnostic = hitObject != null ? hitObject.name : text.Route(TouchRoute.Browse);
                 if (modal != null)
-                    LastSurfaceDiagnostic += " / Modal " + modal.GetType().Name;
+                    LastSurfaceDiagnostic += text.Select(" / 对话框 ", " / Dialog ") + modal.GetType().Name;
             }
             if (modal != null && foundUi && !hitObject.transform.IsChildOf(modal.transform))
             {

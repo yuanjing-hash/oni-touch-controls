@@ -16,11 +16,14 @@ namespace OniTouchControls
             if (Application.platform != RuntimePlatform.WindowsPlayer)
                 return;
 
+            var text = new TouchText(Localization.GetCurrentLanguageCode());
             foreach (KMod.Mod mod in mods)
             {
                 if (mod.staticID == ExistingTouchMod && mod.IsEnabledForActiveDlc())
                 {
-                    UnityEngine.Debug.LogWarning("[ONI Touch Controls] 停用 ONI Touch Optimization 后重启游戏，即可启用新的触控模组。");
+                    UnityEngine.Debug.LogWarning("[ONI Touch Controls] " + text.Select(
+                        "停用 ONI Touch Optimization 后重启游戏，即可启用殖民地触控。",
+                        "Disable ONI Touch Optimization and restart the game to use ONI Touch Controls."));
                     return;
                 }
             }
@@ -36,7 +39,7 @@ namespace OniTouchControls
                 }
                 catch (Exception error)
                 {
-                    UnityEngine.Debug.LogWarning("[ONI Touch Controls] Could not enable touch hover cards: " + error.Message);
+                    UnityEngine.Debug.LogWarning("[ONI Touch Controls] " + text.Select("无法启用触控悬浮信息卡：", "Could not enable touch hover cards: ") + error.Message);
                 }
                 try
                 {
@@ -44,14 +47,14 @@ namespace OniTouchControls
                 }
                 catch (Exception error)
                 {
-                    UnityEngine.Debug.LogWarning("[ONI Touch Controls] Could not keep the touch build preview focused: " + error.Message);
+                    UnityEngine.Debug.LogWarning("[ONI Touch Controls] " + text.Select("无法锁定触控建造预览：", "Could not keep the touch build preview focused: ") + error.Message);
                 }
-                host.AddComponent<TouchRuntime>().Initialize(hoverAvailable);
+                host.AddComponent<TouchRuntime>().Initialize(hoverAvailable, text);
             }
             catch (Exception error)
             {
                 UnityEngine.Object.Destroy(host);
-                UnityEngine.Debug.LogError("[ONI Touch Controls] Could not initialize the touch mod: " + error);
+                UnityEngine.Debug.LogError("[ONI Touch Controls] " + text.Select("无法初始化殖民地触控：", "Could not initialize the touch mod: ") + error);
             }
         }
     }
@@ -59,6 +62,7 @@ namespace OniTouchControls
     public sealed class TouchRuntime : MonoBehaviour
     {
         private TouchPreferences preferences;
+        private TouchText text;
         private TouchSettings settings;
         private TouchHud hud;
         private GameTouchActions game;
@@ -81,12 +85,13 @@ namespace OniTouchControls
         private Vector3 diagnosticMousePosition;
         private string diagnosticGesture;
 
-        internal void Initialize(bool enableHover)
+        internal void Initialize(bool enableHover, TouchText text)
         {
+            this.text = text;
             preferences = new TouchPreferences(Util.RootFolder());
             settings = preferences.Load();
-            hud = new TouchHud(settings, RunCommand, SettingsChanged);
-            game = new GameTouchActions(settings, hud);
+            hud = new TouchHud(settings, RunCommand, SettingsChanged, text);
+            game = new GameTouchActions(settings, hud, text);
             recognizer = new TouchGestureRecognizer(settings, game);
             hoverAvailable = enableHover;
             if (hoverAvailable)
@@ -136,7 +141,7 @@ namespace OniTouchControls
                 nextStatus = now + .25d;
                 if (settings.Diagnostics)
                 {
-                    string status = source != null && focused ? source.Status : null;
+                    string status = source != null && focused ? source.GetDisplayStatus(text) : null;
                     hud.SetInputDiagnostics(status, source?.ActiveCount ?? 0, diagnosticContact, diagnosticMousePosition,
                         diagnosticGesture, game.LastTapDiagnostic, CurrentSelection(), LatestMouseDown());
                 }
@@ -174,7 +179,7 @@ namespace OniTouchControls
                     if (source.TryAttach() && !attachedLogged)
                     {
                         attachedLogged = true;
-                        UnityEngine.Debug.Log("[ONI Touch Controls] " + source.Status);
+                        UnityEngine.Debug.Log("[ONI Touch Controls] " + source.GetDisplayStatus(text));
                     }
                 }
 
@@ -199,7 +204,7 @@ namespace OniTouchControls
                 settings.Enabled = false;
                 ReleaseInput();
                 hud.RefreshSettings();
-                UnityEngine.Debug.LogError("[ONI Touch Controls] 待排查的触控异常，已暂停触控 / touch paused: " + error);
+                UnityEngine.Debug.LogError("[ONI Touch Controls] " + text.Select("触控发生异常，已暂停：", "Touch input paused after an error: ") + error);
             }
         }
 
@@ -287,7 +292,7 @@ namespace OniTouchControls
         {
             if (action == "Down")
                 game.ClearTapDiagnostic();
-            diagnosticGesture = $"{route}/{action} · {game.LastSurfaceDiagnostic}";
+            diagnosticGesture = $"{text.Route(route)}/{text.Gesture(action)} · {game.LastSurfaceDiagnostic}";
         }
 
         private static string CurrentSelection()
@@ -306,7 +311,7 @@ namespace OniTouchControls
             if (diagnosticContact.HasValue)
             {
                 double delta = (mouse.Seconds - diagnosticContact.Value.Seconds) * 1000d;
-                value += " · " + delta.ToString("+0;-0;0", CultureInfo.InvariantCulture) + " ms";
+                value += " · " + delta.ToString("+0;-0;0", CultureInfo.InvariantCulture) + text.Select(" 毫秒", " ms");
             }
             return value;
         }

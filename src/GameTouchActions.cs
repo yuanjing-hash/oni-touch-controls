@@ -19,6 +19,7 @@ namespace OniTouchControls
     {
         private readonly TouchSettings settings;
         private readonly ITouchHud hud;
+        private readonly TouchText text;
         private readonly List<KSelectable> selectables = new List<KSelectable>();
         private readonly List<StrokePoint> stroke = new List<StrokePoint>();
         private InterfaceTool strokeTool;
@@ -32,9 +33,15 @@ namespace OniTouchControls
             typeof(DragTool).GetMethod("GetMode", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
 
         public GameTouchActions(TouchSettings settings, ITouchHud hud)
+            : this(settings, hud, new TouchText(Localization.GetCurrentLanguageCode()))
+        {
+        }
+
+        internal GameTouchActions(TouchSettings settings, ITouchHud hud, TouchText text)
         {
             this.settings = settings;
             this.hud = hud;
+            this.text = text;
         }
 
         public TouchRoute HitTest(TouchPoint point)
@@ -55,7 +62,7 @@ namespace OniTouchControls
         {
             bool report = settings.Diagnostics;
             if (report)
-                LastTapDiagnostic = "Tap " + route;
+                LastTapDiagnostic = text.Select("轻点 ", "Tap ") + text.Route(route);
             if (IsScreen(route))
             {
                 ClickUi(point, false);
@@ -73,7 +80,7 @@ namespace OniTouchControls
             if (surface != TouchRoute.Browse)
             {
                 if (report)
-                    LastTapDiagnostic = "Tap Browse blocked by " + surface;
+                    LastTapDiagnostic = text.Select("地图轻点被拦截：", "Map tap blocked by ") + text.Route(surface);
                 return;
             }
 
@@ -82,7 +89,7 @@ namespace OniTouchControls
             if (player == null || select == null || player.ActiveTool != select)
             {
                 if (report)
-                    LastTapDiagnostic = "Tap Browse without active SelectTool";
+                    LastTapDiagnostic = text.Select("地图轻点时选择工具未启用", "Map tap without an active select tool");
                 return;
             }
 
@@ -91,7 +98,7 @@ namespace OniTouchControls
             if (!TryWorldPoint(point, out position, out cell))
             {
                 if (report)
-                    LastTapDiagnostic = "Tap Browse outside the active world";
+                    LastTapDiagnostic = text.Select("轻点位置不在当前世界内", "Map tap outside the active world");
                 return;
             }
 
@@ -99,8 +106,9 @@ namespace OniTouchControls
             var hit = TouchWorldSelection.Tap(select, point, position, cell);
             OnMapTap?.Invoke(point);
             if (report)
-                LastTapDiagnostic = "Tap Browse #" + cell + " | before " + before +
-                    " | hit " + DescribeSelection(hit) + " | selected " + DescribeSelection(select.selected);
+                LastTapDiagnostic = text.Select("地图轻点 #", "Map tap #") + cell + text.Select(" | 原选中 ", " | Before ") + before +
+                    text.Select(" | 命中 ", " | Hit ") + DescribeSelection(hit) +
+                    text.Select(" | 选中 ", " | Selected ") + DescribeSelection(select.selected);
         }
 
         internal void ClearTapDiagnostic()
@@ -328,12 +336,12 @@ namespace OniTouchControls
                 overlay.ToggleOverlay(overlay.GetMode() == mode ? OverlayModes.None.ID : mode, false);
         }
 
-        private static string TargetDetail(KSelectable item)
+        private string TargetDetail(KSelectable item)
         {
             if (item.GetComponent<Building>() != null)
-                return "建筑";
+                return text.Select("建筑", "Building");
             if (item.GetComponent<Pickupable>() != null)
-                return "可拾取";
+                return text.Select("可拾取", "Pickup item");
             return string.Empty;
         }
 
@@ -417,7 +425,7 @@ namespace OniTouchControls
             var start = stroke[0].Cell;
             int width = Math.Abs(Grid.CellColumn(cell) - Grid.CellColumn(start)) + 1;
             int height = Math.Abs(Grid.CellRow(cell) - Grid.CellRow(start)) + 1;
-            hud.SetAim(point, width == 1 && height == 1 ? "1 格" : width + " × " + height);
+            hud.SetAim(point, width == 1 && height == 1 ? text.Select("1 格", "1 tile") : width + " × " + height);
         }
 
         private void FinishStroke(TouchPoint raw)

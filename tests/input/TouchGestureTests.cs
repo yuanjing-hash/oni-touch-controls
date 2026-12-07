@@ -146,6 +146,7 @@ internal static class TouchGestureTests
         Feed(gestures, 2, ContactPhase.Up, -35, 20, 11.15);
         actions.Expect("Tap:Browse", "Tap:Ui");
 
+        VerifyGameLanguageLabels();
         VerifyGestureTrace();
         VerifyDiagnosticRoutes();
         VerifyNativeBoundary();
@@ -155,6 +156,40 @@ internal static class TouchGestureTests
     private static void Feed(TouchGestureRecognizer gestures, int id, ContactPhase phase, float x, float y, double time)
     {
         gestures.Feed(new TouchContact(id, new TouchPoint(x, y), phase, time));
+    }
+
+    private static void VerifyGameLanguageLabels()
+    {
+        foreach (string code in new[] { "zh", "zh_klei", "zh-Hans", "ZH_Hant", " zh-TW " })
+        {
+            var chinese = new TouchText(code);
+            if (chinese.Select("设置", "Settings") != "设置" ||
+                chinese.Route(TouchRoute.StarMap) != "星图" ||
+                chinese.Gesture("WaitForRelease") != "等待抬起" ||
+                chinese.Contact(ContactPhase.Up) != "抬起" ||
+                chinese.SourceStatus(TouchSourceState.AttachFailed, "IOException") != "Windows 触控连接失败：IOException")
+                throw new Exception("A Chinese game locale must use Chinese labels: " + code);
+        }
+
+        foreach (string code in new[] { null, "", " ", "en", "en-US", "fr", "ja_klei", "zhx" })
+        {
+            var english = new TouchText(code);
+            if (english.Select("设置", "Settings") != "Settings" ||
+                english.Route(TouchRoute.StarMap) != "Starmap" ||
+                english.Gesture("WaitForRelease") != "Waiting for release" ||
+                english.Contact(ContactPhase.Up) != "Up" ||
+                english.SourceStatus(TouchSourceState.AttachFailed, "IOException") != "Windows touch attachment failed: IOException")
+                throw new Exception("A non-Chinese or unspecified game locale must use English labels: " + code);
+        }
+
+        using (var source = new WindowsTouchSource())
+        {
+            if (source.Status != "Waiting for game window" ||
+                source.GetDisplayStatus(new TouchText("zh_klei")) != "等待游戏窗口")
+                throw new Exception("Native receiver state must retain its invariant status and support a localized display.");
+        }
+
+        Console.WriteLine("PASS Chinese locale variants, English fallback, touch routing labels, and native source status localization.");
     }
 
     private static void VerifyDiagnosticRoutes()

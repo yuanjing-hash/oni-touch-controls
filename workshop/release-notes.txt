@@ -1,0 +1,19 @@
+0.1.8 · 中英双语
+
+- 悬浮工具栏、触控设置、施工按钮、重叠目标列表和输入诊断随游戏语言自动显示中英文。
+- 提供英文工坊介绍和更新记录。现有触控设置可直接沿用。
+
+0.1.7 · 触控施工
+
+- 可先拖出施工预览，再点放置确认。提供旋转和退出建造入口。管线和地砖可预览拖动范围。
+
+English
+
+0.1.8 · Chinese and English support
+
+- Added automatic game-language support for the toolbar, touch settings, build buttons, selection picker, and input diagnostics.
+- Added an English Workshop description and changelog. Existing touch preferences carry over.
+
+0.1.7 · Touch building
+
+- Added explicit Place, Rotate, and Exit Build Mode controls. Drag to preview routes for conduits or an area for tiles before confirming.

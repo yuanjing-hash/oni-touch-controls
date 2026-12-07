@@ -71,7 +71,8 @@ namespace OniTouchControls
         private volatile bool disposed;
         private Transport transport;
         private double lastContact;
-        private string status = "Waiting for game window";
+        private TouchSourceState status = TouchSourceState.WaitingForWindow;
+        private string statusError;
 
         public WindowsTouchSource() : this(null)
         {
@@ -85,7 +86,15 @@ namespace OniTouchControls
 
         public bool IsAttached { get { return hwnd != IntPtr.Zero && !disposed; } }
         public int ActiveCount { get { return active.Count; } }
-        public string Status { get { return status; } }
+        public string Status { get { return GetDisplayStatus(default(TouchText)); } }
+
+        internal string GetDisplayStatus(TouchText text) { return text.SourceStatus(status, statusError); }
+
+        private void SetStatus(TouchSourceState state, string error = null)
+        {
+            status = state;
+            statusError = error;
+        }
         public static double Now { get { return Clock.Elapsed.TotalSeconds; } }
 
         internal bool TrackMouseButtons
@@ -121,7 +130,7 @@ namespace OniTouchControls
             if (disposed || attachFailed) return false;
             if (Environment.OSVersion.Platform != PlatformID.Win32NT)
             {
-                status = "Windows touch input unavailable on this platform";
+                SetStatus(TouchSourceState.Unavailable);
                 attachFailed = true;
                 return false;
             }
@@ -138,7 +147,7 @@ namespace OniTouchControls
                     if (Attached.ContainsKey(target)) return false;
                     if (!SetWindowSubclass(target, callback, SubclassId, UIntPtr.Zero))
                     {
-                        status = "Could not attach to the game window";
+                        SetStatus(TouchSourceState.AttachRejected);
                         return false;
                     }
                     hwnd = target;
@@ -149,13 +158,13 @@ namespace OniTouchControls
                 uint flags;
                 if (!IsTouchWindow(hwnd, out flags)) ownsLegacyRegistration = RegisterTouchWindow(hwnd, 0);
                 if (trackMouseActivity) SeedMouseClientPosition(hwnd);
-                status = "Game window attached; waiting for touch";
+                SetStatus(TouchSourceState.WaitingForTouch);
                 return true;
             }
             catch (Exception exception)
             {
                 if (hwnd != IntPtr.Zero) Detach(hwnd, false);
-                status = "Windows touch attachment failed: " + exception.GetType().Name;
+                SetStatus(TouchSourceState.AttachFailed, exception.GetType().Name);
                 attachFailed = true;
                 return false;
             }
@@ -167,7 +176,7 @@ namespace OniTouchControls
             if (active.Count > 0 && Now - lastContact > 12d)
             {
                 Reset();
-                status = "Touch canceled: no contact updates";
+                SetStatus(TouchSourceState.StaleContact);
             }
 
             if (pending.Count == 0) return;
@@ -242,7 +251,7 @@ namespace OniTouchControls
             catch (Exception exception)
             {
                 Reset();
-                status = "Touch message canceled: " + exception.GetType().Name;
+                SetStatus(TouchSourceState.MessageCanceled, exception.GetType().Name);
             }
 
             return DefSubclassProc(target, message, wParam, lParam);
@@ -428,7 +437,7 @@ namespace OniTouchControls
             catch (Exception exception)
             {
                 Reset();
-                status = "Windows Touch frame canceled: " + exception.GetType().Name;
+                SetStatus(TouchSourceState.FrameCanceled, exception.GetType().Name);
             }
             finally { CloseTouchInputHandle(handle); }
             return true;
@@ -468,7 +477,7 @@ namespace OniTouchControls
             lastContact = now;
             if (phase == ContactPhase.Up) active.Remove(id);
             else active[id] = point;
-            status = kind == Transport.Pointer ? "Receiving Windows Pointer touch" : "Receiving Windows Touch messages";
+            SetStatus(kind == Transport.Pointer ? TouchSourceState.Pointer : TouchSourceState.Legacy);
             if (trackMouseActivity) awaitingMouseTakeover = true;
             Enqueue(new TouchContact(id, point, phase, now));
         }
@@ -487,7 +496,7 @@ namespace OniTouchControls
             if (pending.Count >= MaxPending)
             {
                 Reset();
-                status = "Touch canceled: input queue saturated";
+                SetStatus(TouchSourceState.QueueFull);
                 return;
             }
             pending.Enqueue(contact);
@@ -520,7 +529,7 @@ namespace OniTouchControls
             transport = Transport.None;
             ClearMouseActivity();
             Reset();
-            status = "Waiting for game window";
+            SetStatus(TouchSourceState.WaitingForWindow);
         }
 
         private static IntPtr FindGameWindow(uint thread, uint process)

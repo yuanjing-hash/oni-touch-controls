@@ -10,7 +10,8 @@ $out = Join-Path $root 'TouchGestureTests.exe'
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 Copy-Item -LiteralPath $core,$facade -Destination $root -Force
 & $compiler /nologo /target:exe /platform:x64 /checked- /warnaserror+ "/reference:$core" "/reference:$facade" "/out:$out" `
-    (Join-Path $repo 'src/TouchContracts.cs') (Join-Path $repo 'src/WindowsTouchSource.cs') `
+    (Join-Path $repo 'src/TouchContracts.cs') (Join-Path $repo 'src/TouchText.cs') `
+    (Join-Path $repo 'src/WindowsTouchSource.cs') `
     (Join-Path $repo 'src/TouchGestureRecognizer.cs') (Join-Path $PSScriptRoot 'TouchGestureTests.cs')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $out
