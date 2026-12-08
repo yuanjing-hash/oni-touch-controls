@@ -45,13 +45,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Touch mod compilation failed.' }
 foreach ($name in @('mod.yaml', 'mod_info.yaml')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $runtime
 }
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination (Join-Path $runtime 'LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'SOURCE-LICENSE.txt') -Destination $runtime
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs/install.txt') -Destination (Join-Path $stage '使用说明.txt')
 
 $archive = Join-Path $output "oni-touch-controls-v$version.zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($stage, $archive)
 $expected = @('mods/local/OniTouchControls/OniTouchControls.dll', 'mods/local/OniTouchControls/mod.yaml',
-    'mods/local/OniTouchControls/mod_info.yaml', '使用说明.txt')
+    'mods/local/OniTouchControls/mod_info.yaml', 'mods/local/OniTouchControls/LICENSE.txt',
+    'mods/local/OniTouchControls/SOURCE-LICENSE.txt', '使用说明.txt')
 $zip = [IO.Compression.ZipFile]::OpenRead($archive)
 try {
     $zipPaths = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })

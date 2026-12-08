@@ -25,3 +25,11 @@ pwsh -File ./build.ps1 -GameManaged '<Steam game>/OxygenNotIncluded_Data/Managed
 基线为 Windows 64 位、游戏构建 766087 及 Oni Moono 2026.12.03.02。编译和离线回归与真机原生触控、远程触控验收分别记录。
 
 创意工坊的打包方式、标签和订阅验证步骤见 [发布说明](docs/workshop.md)。
+
+## 代码许可证 / Source code license
+
+原创模组代码使用 **MPL-2.0**，包括已发布的 v0.1.8。工坊封面按其适用的权利处理。
+
+The original mod code is licensed under **MPL-2.0**, including the code in the published v0.1.8. The Workshop cover has separate applicable rights.
+
+[许可证 / License](LICENSE) · [授权范围与对应源码 / License scope and corresponding source](SOURCE-LICENSE.txt)

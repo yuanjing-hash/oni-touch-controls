@@ -43,3 +43,7 @@ Play Oxygen Not Included with touch. It supports Windows touchscreens and remote
 Enable this entry and follow the in-game restart prompt. Disable any duplicate local copy and ONI Touch Optimization. Better Info Cards is optional. Preferences are stored in the game's Documents folder at mods/OniTouchControls.json.
 
 Windows x64 and game build 766087 or later. Existing hands-on testing covers Spaced Out! on Oni Moono. Touch input diagnostics are off by default. Press Left Ctrl + Left Shift + F8 to toggle touch handling with the keyboard.
+
+[h2]源码许可证 / Source code license[/h2]
+模组原创代码使用 MPL-2.0，许可证与各版本源码见 [url=https://github.com/yuanjing-hash/oni-touch-controls]GitHub[/url]。
+The original mod code is licensed under MPL-2.0. The license and versioned source are available on [url=https://github.com/yuanjing-hash/oni-touch-controls]GitHub[/url].

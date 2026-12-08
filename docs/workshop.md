@@ -23,7 +23,7 @@
 
 ## 打包说明
 
-从通过校验的便携 ZIP 提取 DLL、`mod.yaml` 和 `mod_info.yaml` 到 `content` 根目录，保留字节和静态 ID `OniTouchControls`。在 `content` 附一份订阅版使用说明。封面与条目资料放在 `content` 外。Uploader 的 DLC 标签记录已用过的模式，运行时清单未声明 DLC 依赖。
+从通过校验的便携 ZIP 提取 DLL、`mod.yaml`、`mod_info.yaml`、`LICENSE.txt` 和 `SOURCE-LICENSE.txt` 到 `content` 根目录，保留字节和静态 ID `OniTouchControls`。在 `content` 附一份订阅版使用说明。封面与条目资料放在 `content` 外。Uploader 的 DLC 标签记录已用过的模式，运行时清单未声明 DLC 依赖。
 
 封面由内置 ImageGen 生成，归档为 [preview.jpg](../workshop/preview.jpg)。
 
